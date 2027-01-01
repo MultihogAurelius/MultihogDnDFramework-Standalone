@@ -702,12 +702,12 @@ export function createProviderDispatcher({
                 purpose: request.purpose,
             });
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
-            if (onIoLog) {
+            if (onIoLog && !request.privateOutput) {
                 try {
                     onIoLog({ request, direction: 'request', requestId, payload: redactSecrets(prepared.body, secrets) });
                 } catch { /* best-effort durable logging */ }
             }
-            if (logProviderTraffic) logProviderRequest(request, prepared, secrets, requestId);
+            if (logProviderTraffic && !request.privateOutput) logProviderRequest(request, prepared, secrets, requestId);
             const sink = typeof request.onAccounting === 'function' ? request.onAccounting : null;
             if (sink) await sink({ phase: 'start', requestId, footprint: measureProviderRequest(prepared.body) });
             const record = result => {
@@ -1007,13 +1007,14 @@ export function createProviderDispatcher({
                     }
                 }
                 throw new MultihogStateError('Provider disconnected before completing the reply.', 'PROVIDER_STREAM_INCOMPLETE', 502);
-            } catch (error) {
+            } catch (caught) {
+                let error = caught;
                 if (!request.signal?.aborted && deadline.signal.aborted) {
                     error = new MultihogStateError(deadline.signal.reason.message, 'PROVIDER_RESPONSE_TIMEOUT', 504);
                 } else if (!request.signal?.aborted && error?.name === 'AbortError') {
                     error = new MultihogStateError('The provider connection closed before the response completed.', 'PROVIDER_RESPONSE_READ_FAILED', 502);
                 }
-                if (logProviderTraffic && !request.signal?.aborted) {
+                if (logProviderTraffic && !request.privateOutput && !request.signal?.aborted) {
                     const detail = error instanceof MultihogStateError ? `${error.code}: ${error.message}` : 'Unexpected provider error.';
                     console.warn(color.yellow(terminalText(`[Multihog Generation] Provider failed (request ${requestId})\n${redactSecrets(detail, secrets)}`)));
                 }
@@ -1032,7 +1033,7 @@ export function createProviderDispatcher({
         dispatch(request) {
             const requestId = crypto.randomUUID();
             const events = provider.dispatch(request, requestId);
-            if (logProviderTraffic || onIoLog) {
+            if (!request.privateOutput && (logProviderTraffic || onIoLog)) {
                 return traceProviderResponse(events, request, requestId, { logProviderTraffic, onIoLog, secrets: request.secrets || {} });
             }
             return events;

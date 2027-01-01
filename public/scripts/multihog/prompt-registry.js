@@ -1,4 +1,5 @@
 import * as spatialPrompts from './spatial-prompts.js';
+import { EVOLUTION_FORUM_PROMPT } from './evolution-forum-prompt.js';
 import { LORE_TIME_WRITER, LORE_TIME_READER } from './lore-time-prompts.js';
 import { LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_INSPECTION, LOCATION_OVERVIEW_REVIEW } from './location-overview-prompt.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
@@ -1234,6 +1235,16 @@ function buildStaticEntries() {
             whenSent: 'When thread memory crosses the configured compression threshold.',
             key: 'mapEvolutionCompressSystemPrompt',
             originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → World Evolution', selector: '#rpg_map_evolution_compress_prompt' },
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.evolutionForum',
+            name: 'World Evolution: Writers’ Room',
+            category: 'maps',
+            subcategory: 'World Evolution',
+            purpose: 'Sets the Writers’ Room contribution format and separates discussion from character knowledge.',
+            whenSent: 'On the final site pass of an independent simulation tick with the Writers’ Room enabled.',
+            readonlyReason: 'Replies and visibility are bound to the committed, scoped inbox.',
+            getText: () => EVOLUTION_FORUM_PROMPT,
         }),
     );
 

@@ -12,6 +12,8 @@ import {
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
+import { EVOLUTION_FORUM_PROMPT } from '../../public/scripts/multihog/evolution-forum-prompt.js';
+import { forumContribution, forumInbox, readPinnedForum } from './evolution-forum.js';
 import {
     appendEvolutionBacklogEntry,
     appendEvolutionThreads,
@@ -88,8 +90,10 @@ function runtimeSettings(repository, run) {
     ]);
 }
 
-function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null, simulationTransit = null, loreChecks = null) {
-    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository, simulationTransit, loreChecks });
+function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null, simulationTransit = null,
+                  loreChecks = null, forumPasses = null) {
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository, simulationTransit, loreChecks,
+        ...(forumPasses?.length ? { forumPasses } : {}) });
 }
 
 function summarizeClashReconciliation(clashReceipts, clashAdjustments) {
@@ -333,6 +337,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
     const worldMode = Boolean(run.worldId);
+    const pinnedForum = worldMode && !manual?.instruction ? readPinnedForum(repository.database, run.worldId, job.id) : null;
+    const forumPasses = [];
     const scopeId = String(settings.lorebookScopeId || run.worldId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued map scope is unavailable.', 'MAP_SCOPE_CONFLICT', 409);
     const sites = mappedSites(lore, scopeId);
@@ -885,8 +891,11 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             seed.readUInt32BE(0) / 2 ** 32, seed.readUInt32BE(4) / 2 ** 32, manual?.simulation?.curveballs ?? settings.mapEvolutionCurveballs);
         prompt.options.curveball = curveball;
         const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
+        const inbox = pinnedForum && windowEndMinutes === currentMinutes
+            ? forumInbox(pinnedForum, key, currentMinutes, windowEndMinutes) : null;
+        const forumContext = inbox ? `\n\nWRITERS’ ROOM INBOX (quoted JSON)\n${JSON.stringify(inbox.excerpts)}` : '';
         let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
-        let transaction, committed, rawOutcomes;
+        let transaction, committed, rawOutcomes, rawContribution;
         let skippedFrozen = [];
         const activeJourneyEntityIds = new Set(journeys.filter(j => j.status === 'in_transit').map(j => j.entityId));
         const transitContext = {
@@ -911,13 +920,14 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     ? EVOLUTION_AUTHORITY_CONTRACT
                     : String(settings.mapEvolutionAuthorityContractPrompt || '').trim(),
             ].filter(Boolean).join('\n\n'));
-        const systemContent = worldMode ? `${baseSystemContent}\n\nAUTHOR-ONLY WORLD SIMULATION: There is no player, party, current location, combat bubble, or chat history. Do not create player or party assets, do not use player chronicles, and evolve only world-owned map state.` : baseSystemContent;
+        const authorSystemContent = worldMode ? `${baseSystemContent}\n\nAUTHOR-ONLY WORLD SIMULATION: There is no player, party, current location, combat bubble, or chat history. Do not create player or party assets, do not use player chronicles, and evolve only world-owned map state.` : baseSystemContent;
+        const systemContent = inbox ? `${authorSystemContent}\n\n${EVOLUTION_FORUM_PROMPT}` : authorSystemContent;
         for (let attempt = 0; attempt < 3; attempt++) {
             skippedFrozen = [];
             const raw = await runResolveClashLoop({
                 request,
                 systemContent,
-                userPrompt: withWorldInstructions(userPrompt + event, settings, site.entryId, 'evolution'),
+                userPrompt: withWorldInstructions(userPrompt + event, settings, site.entryId, 'evolution') + forumContext,
                 tools,
                 clashDocument: activeDocument,
                 passKey: `site:${key}:${windowEndMinutes}`, atMinutes: windowEndMinutes,
@@ -928,6 +938,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const parsed = parseMapArchitectResponse(raw);
             transaction = parsed.value ? { ...parsed.value } : null;
             rawOutcomes = transaction?.report_outcomes;
+            rawContribution = transaction?.forum;
+            if (inbox && transaction) delete transaction.forum;
             if (transaction) delete transaction.report_outcomes;
             committed = !transaction ? { ok: false, errors: [{ code: 'MAP_EVOLUTION_INVALID_RESPONSE', path: '$', hint: parsed.error || 'Invalid JSON.' }] }
                 : isEvolutionNoop(transaction) ? { ok: true, alreadyApplied: false, departures: [] }
@@ -992,8 +1004,14 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             });
             if (exhausted) throw new MultihogStateError(error?.hint || 'World Evolution transaction was rejected.',
                 error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', error?.code === 'REVISION_CONFLICT' ? 409 : 502, committed.errors);
-            userPrompt = correctionPrompt({ ...prompt.options, priorOutput: raw, errors: committed.errors, attempt: attempt + 1, clashReceipts });
+            const priorOutput = inbox ? JSON.stringify(transaction) : raw;
+            userPrompt = correctionPrompt({ ...prompt.options, priorOutput, errors: committed.errors, attempt: attempt + 1, clashReceipts });
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
+        }
+        if (inbox && !committed.alreadyApplied) {
+            forumPasses.push({ siteId: key, speaker: site.siteRoot, minutes: windowEndMinutes, timeLabel: windowEndTime,
+                contribution: forumContribution(rawContribution, inbox),
+                delivered: [...inbox.refs.keys()], omitted: inbox.omitted, expiredParents: inbox.expiredParents });
         }
         let finalDocument = committed.document || null;
         let finalDepartures = Array.isArray(committed.departures) ? committed.departures : [];
@@ -1178,5 +1196,5 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         sites: results,
         ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
         baselinedSites: selection.baseline.map(site => site.siteRoot),
-    }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()), loreChecks);
+    }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()), loreChecks, forumPasses);
 }

@@ -13,6 +13,9 @@ const { initializeLorebookRoot, closeLorebookRepository } = await import('../src
 const { router } = await import('../src/endpoints/multihog.js');
 const { installWorld } = await import('../src/multihog/world-package.js');
 const { SALT_BELOW } = await import('../public/scripts/multihog/world-package.js');
+const { runWorldSimulationTick } = await import('../src/multihog/world-simulation-worker.js');
+const { WorldSimulationRuntime } = await import('../src/multihog/world-simulation.js');
+const { exportCampaignWorld } = await import('../src/multihog/world-library.js');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -53,6 +56,83 @@ async function stopServer(server, roots) {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
     }
 }
+
+function forumEventReader(reader) {
+    let buffered = '';
+    return async () => {
+        while (!buffered.includes('\n\n')) {
+            const chunk = await reader.read();
+            if (chunk.done) throw new Error('Forum stream ended before an event.');
+            buffered += chunk.value;
+        }
+        const end = buffered.indexOf('\n\n');
+        const event = buffered.slice(0, end);
+        buffered = buffered.slice(end + 2);
+        return { id: event.match(/^id: (\d+)/m)?.[1], data: JSON.parse(event.match(/^data: (.*)/m)[1]) };
+    };
+}
+
+test('the Writers’ Room streams committed posts, resumes by sequence, and enforces world ownership', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forum-http-'));
+    const first = makeDirectories(path.join(root, 'first'));
+    const second = makeDirectories(path.join(root, 'second'));
+    const lifetime = new AbortController();
+    let server;
+    try {
+        const { appState, chats, lore, state } = initializeUser(first.root, first);
+        initializeUser(second.root, second);
+        const runtime = new WorldSimulationRuntime({ database: state.database, repository: state, lore, app: appState });
+        const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Source campaign', mutationId: 'forum-source', world: SALT_BELOW });
+        const library = exportCampaignWorld({ app: appState, repository: state, chatId: source.chatId,
+            title: 'Forum HTTP', mutationId: 'forum-export' });
+        const { worldId, revision } = runtime.create({ libraryWorldId: library.world.id,
+            expectedLibraryRevision: library.world.revision, mutationId: 'forum-world' });
+        const profile = state.saveGenerationProfile({ name: 'Scripted', provider: 'openai', mutationId: 'forum-profile', expectedRevision: 0 });
+        server = await startServer(request => request.get('x-user') === 'second' ? second : first);
+        const endpoint = `http://127.0.0.1:${server.address().port}/api/multihog/worlds/simulation/forum/stream?worldId=${worldId}`;
+        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(4000)]);
+        const foreign = await fetch(endpoint, { headers: { 'x-user': 'second' }, signal });
+        expect(foreign.status).toBe(404);
+        await foreign.body.cancel();
+        const response = await fetch(endpoint, { signal });
+        expect(response.headers.get('content-type')).toContain('text/event-stream');
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        const nextFrame = forumEventReader(reader);
+        expect(await nextFrame()).toMatchObject({ id: '0', data: { enabled: false, reset: true, posts: [] } });
+        expect(await postTo(server)('worlds/simulation/forum',
+            { worldId, expectedRevision: revision, mutationId: 'forum-on', enabled: true })).toMatchObject({ status: 200 });
+        expect(await nextFrame()).toMatchObject({ id: '0', data: { enabled: true, posts: [] } });
+
+        const site = lore.listMaps({ scopeId: worldId })[0];
+        const queued = runtime.queueTick({ worldId, expectedRevision: revision + 1, mutationId: 'forum-tick',
+            profileId: profile.id, expectedProfileRevision: profile.revision, options: { siteIds: [site.entryId], advanceMinutes: 60 } });
+        const pitch = 'Could the roads close before sunset?';
+        const provider = { async *dispatch() {
+            yield { type: 'delta', text: JSON.stringify({ noop: true, forum: [{ channel: 'room', text: pitch }] }) };
+            yield { type: 'done' };
+        } };
+        const result = await runWorldSimulationTick({ runtime, ...queued, coordinator: { provider, readSecret: () => '' } });
+        expect(result.run.status).toBe('finalized');
+        expect(await nextFrame()).toMatchObject({ id: '1', data: { reset: false,
+            posts: [{ siteId: site.entryId, text: pitch, parent: null }] } });
+        await reader.cancel();
+        const reconnected = await fetch(endpoint, { headers: { 'Last-Event-ID': '1' }, signal });
+        const resumedReader = reconnected.body.pipeThrough(new TextDecoderStream()).getReader();
+        const nextResumed = forumEventReader(resumedReader);
+        expect(await nextResumed()).toMatchObject({ id: '1', data: { enabled: true, reset: false, posts: [] } });
+        const disable = { worldId, expectedRevision: revision + 2, mutationId: 'forum-off', enabled: false };
+        expect(await postTo(server)('worlds/simulation/forum', { ...disable, expectedRevision: revision })).toMatchObject({ status: 409 });
+        expect(await postTo(server)('worlds/simulation/forum', disable)).toMatchObject({ status: 200 });
+        expect(await nextResumed()).toMatchObject({ id: '1', data: { enabled: false, reset: false, posts: [] } });
+        await resumedReader.cancel();
+        const timeline = await postTo(server)('worlds/simulation/timeline', { worldId, includePayload: true });
+        expect(JSON.stringify(timeline.body)).not.toContain(pitch);
+    } finally {
+        lifetime.abort();
+        await stopServer(server, [first.root, second.root]);
+        fs.rmSync(root, { force: true, recursive: true });
+    }
+});
 
 test('World library HTTP routes manage saved worlds with revision and mutation contracts', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'world-library-http-'));

@@ -294,6 +294,51 @@ router.get('/worlds/simulation/stream', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/worlds/simulation/forum', (request, response) => {
+    try {
+        const { worldId, expectedRevision, mutationId, enabled } = request.body || {};
+        response.set('Cache-Control', 'no-store').json(simulationRuntimeFor(request).setForum({ worldId, expectedRevision, mutationId, enabled }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.get('/worlds/simulation/forum/stream', (request, response) => {
+    try {
+        const worldId = String(request.query?.worldId || '');
+        const runtime = simulationRuntimeFor(request);
+        const requestedCursor = request.get('Last-Event-ID');
+        const after = requestedCursor && /^(0|[1-9]\d*)$/.test(requestedCursor) ? Number(requestedCursor) : null;
+        const initial = runtime.readForum(worldId, Number.isSafeInteger(after) ? after : null);
+        let cursor = initial.sequence;
+        openEventStream(response);
+        response.setTimeout?.(0);
+        writeEvent(response, 'forum', initial, cursor);
+        const unsubscribe = runtime.subscribeForum(worldId, () => {
+            if (response.writableEnded) return;
+            if (response.writableNeedDrain) { response.end(); return; }
+            try {
+                const next = runtime.readForum(worldId, cursor);
+                cursor = next.sequence;
+                writeEvent(response, 'forum', next, cursor);
+            } catch {
+                writeEvent(response, 'forum-unavailable', {});
+                response.end();
+            }
+        });
+        const heartbeat = setInterval(() => {
+            if (response.writableNeedDrain) response.end();
+            else if (!response.writableEnded) response.write(': keepalive\n\n');
+        }, 15000);
+        heartbeat.unref?.();
+        response.once('close', () => {
+            clearInterval(heartbeat);
+            unsubscribe();
+        });
+    } catch (error) {
+        if (response.headersSent) response.end();
+        else sendError(response, error);
+    }
+});
+
 router.post('/worlds/simulation/timeline', (request, response) => {
     try {
         const body = request.body || {};

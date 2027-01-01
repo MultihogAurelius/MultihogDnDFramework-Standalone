@@ -3,8 +3,9 @@ import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/setting
 import {
     advanceWorldSimulation, cancelWorldSimulationTick, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
     listWorldSimulations, listWorldSimulationProfiles, previewSavedWorld, setWorldSimulationSchedule,
-    startWorldSimulation, requireWorldExportReceipt,
+    startWorldSimulation, requireWorldExportReceipt, setWorldSimulationForum,
 } from './world-library-client.js';
+import { mountWorldForum } from './world-forum-panel.js';
 import { worldLibraryChart } from './world-library-package.js';
 import { setSelectedSavedWorld } from './selected-world-state.js';
 import { createChronicleReader } from './chronicle-reader.js';
@@ -88,7 +89,17 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 <button type="button" class="rt-world-library-button rt-sim-advanced-only" data-action="refresh"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Refresh</button>
                 <button type="button" class="rt-world-library-button" data-action="export"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save to Library</button>
                 <button type="button" class="rt-world-library-button" data-action="launch"><i class="fa-solid fa-person-walking" aria-hidden="true"></i>Play This World</button>
+                <button type="button" class="rt-world-library-button" data-action="forum-disclosure" aria-expanded="false" aria-controls="rt-independent-forum"><i class="fa-solid fa-comments" aria-hidden="true"></i>Writers’ Room</button>
             </div>
+            <section id="rt-independent-forum" class="rt-sim-stack rt-world-forum" data-forum hidden aria-label="Writers’ Room">
+                <p class="rt-world-library-help">Private GM discussion. May contain spoilers. Ideas may never become world events.</p>
+                <div class="rt-world-library-toolbar">
+                    <button type="button" class="rt-world-library-button" data-action="forum-toggle" disabled>Enable Writers’ Room</button>
+                    <label>Thread <select data-forum-thread disabled></select></label>
+                </div>
+                <p class="rt-world-library-help" role="status" data-forum-status></p>
+                <ol class="rt-world-forum-feed" data-forum-feed></ol>
+            </section>
             <details class="rt-sim-live-cot" data-live-cot open hidden>
                 <summary data-live-cot-summary>Live chain of thought</summary>
                 <div class="rt-sim-live-cot-tools" data-live-cot-tools hidden></div>
@@ -107,6 +118,9 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const profile = host.querySelector('[data-profile]');
     const hours = host.querySelector('[data-hours]');
     const interval = host.querySelector('[data-interval]');
+    const forumDisclosure = host.querySelector('[data-action="forum-disclosure"]');
+    const forum = mountWorldForum(host.querySelector('[data-forum]'), expanded =>
+        forumDisclosure.setAttribute('aria-expanded', String(expanded)));
     if (!hours.value) hours.value = '8';
     if (!interval.value) interval.value = '5';
     let library = { worldId, revision }, simulation = null, current = null, pendingAction = '', refreshing = false;
@@ -153,12 +167,13 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         const tools = host.querySelector('[data-live-cot-tools]');
         const text = host.querySelector('[data-live-cot-text]');
         const phaseLabel = progress?.phase || 'Waiting for model…';
-        setText(summary, `Live chain of thought · ${phaseLabel}`);
+        setText(summary, `${progress?.phaseOnly ? 'Live tick' : 'Live chain of thought'} · ${phaseLabel}`);
         if (tools) {
             const toolList = Array.isArray(progress?.toolCalls) ? progress.toolCalls : [];
             setHidden(tools, !toolList.length);
             setText(tools, toolList.length ? `Tools: ${toolList.join(' → ')}` : '');
         }
+        setHidden(text, Boolean(progress?.phaseOnly));
         if (text) {
             const body = progress?.reasoning
                 || (progress?.output ? `(Response preview)\n${progress.output}` : 'Waiting for reasoning or response tokens…');
@@ -205,6 +220,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         refreshSerial++;
         profileSerial++;
         stopCotStream();
+        forum.close();
         lifetime.abort();
         replay?.clear();
         liveChart?.dispose();
@@ -241,6 +257,8 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
 
     function render() {
         if (closed) return;
+        if (forum.worldId && forum.worldId !== simulation?.worldId) forum.close();
+        forum.updateBusy(Boolean(pendingAction || current?.activeRun));
         setText(host.querySelector('[data-library]'), `Source ID: ${library.worldId} · saved revision ${library.revision}`);
         if (simulation?.title) setText(titleEl, simulation.title);
         setHidden(startCard, Boolean(simulation));
@@ -519,6 +537,12 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             }
             return;
         }
+        if (action === 'forum-disclosure') {
+            if (!simulation || closed) return;
+            if (forum.worldId) forum.close();
+            else forum.open(simulation.worldId);
+            return;
+        }
         if (action === 'cancel-tick') {
             if (!simulation || !current || closed || pendingAction === 'cancel-tick') return;
             const prevPending = pendingAction;
@@ -562,6 +586,21 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 }
                 operationFences.clear();
                 report('Independent simulation ready.');
+                await refresh();
+                if (!closed) onChanged();
+            } else if (action === 'forum-toggle') {
+                if (!current || forum.worldId !== simulation?.worldId) return;
+                const enabled = !forum.enabled;
+                const key = `forum:${forum.worldId}:${current.revision}:${enabled}`;
+                const args = simulationMutations.get(key, () => ({ worldId: forum.worldId, expectedRevision: current.revision, enabled }));
+                try {
+                    await setWorldSimulationForum({ ...args, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                operationFences.clear();
                 await refresh();
                 if (!closed) onChanged();
             } else if (action === 'advance') {

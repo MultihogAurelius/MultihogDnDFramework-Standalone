@@ -12,7 +12,7 @@ Pass questions directly to the contributor to answer personally. Never silently 
 
 ## Design philosophy
 
-**Next simulation priority.** Build the [Map Evolution Forum](docs/map-evolution-forum.md) first, starting with the three-site baseline and watchable Writers’ Room. Consult it before changing cross-site GM communication, faction dispatches or forum visibility. The forum is proposed and independent of World Currents.
+**Next simulation priority.** Evaluate the independent [Map Evolution Forum](docs/map-evolution-forum.md) on the three-site baseline and the paired knowledge-leakage cases. Consult it before changing cross-site GM communication, faction dispatches or forum visibility. The Writers’ Room is implemented for independent simulations. Campaign activation and other channels remain proposals independent of World Currents.
 
 **Spatial work.** Consult [Spatial authority and the Cathedral of Ash benchmark](docs/spatial-authority-and-dungeon-benchmark.md) before changing Narrator map access, occupancy, footer authority or spatial evaluation. The default Diablo Bootleg campaign is the end-to-end benchmark. The plan distinguishes proposed work from shipped behavior.
 
@@ -165,6 +165,7 @@ Run from the root with Node 24.12 or later within 24.x. Inspect the script's arg
 | Hosted occupancy, Pilot decisions or Cathedral campaigns | [Navigation](scripts/test-spatial-navigation-prompt.js) | `--save` |
 | Shadow judgments compared with recorded footers | [Shadow replay](scripts/test-shadow-spatial-prompt.js) | `--save` |
 | Map Evolution transit, sieges, champions or progression | [Transit](scripts/test-transit-prompt.js) | `--save <path>` |
+| Independent Writers’ Room delivery, retention and scope | [Forum](scripts/test-evolution-forum.js) | `--save <path>` |
 | Map Evolution history compression and detail retention | [Compression](scripts/test-compress-prompt.js) | `--save <path>` |
 | Chronicle context budgets and future evidence exclusion | [Chronicle budgets](scripts/test-chronicle-budgets.js) | `--save <path>` |
 | Character creation under active world constraints | [Character creation](scripts/test-character-creation-prompt.js) | `--save <path>` |
@@ -179,6 +180,8 @@ Consult the [Direct conflict torture harness](docs/spectator-mode.md#spectator-c
 Consult [the campaign-balancing dyno](docs/campaign-balance-dyno.md) when evaluating whether shipped campaign content is appropriately tuned for a given party power level — completion rates, HP attrition, resource depletion, recruitment outcomes, and resting pressure across party sizes and archetypes. The running [campaign balancing log](docs/campaign-balance-log.md) records experimental conditions, results, identified problems, changes, and rejected approaches for the Cathedral of Ash balance effort.
 
 Consult the [causal divergence dyno assignment](docs/causal-divergence-dyno.md) when building the independent Diablo Bootleg world-history benchmark or comparing local and OpenRouter simulation cohorts.
+
+Consult [Forum verification](docs/map-evolution-forum.md#offline-verification) for quiet and contested baseline cases and scripted room cases. Run `node scripts/test-evolution-forum.js --dry-run` for the offline suite.
 
 ### Run and verify
 

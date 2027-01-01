@@ -233,10 +233,12 @@ test('a disabled scheduled world does not call the provider or advance its map',
     expect(calls).toBe(0);
 });
 
-test('scheduled world ticks honor due sites and tick count', async () => {
+test('scheduled world ticks honor due sites and tick count when the Writers’ Room is enabled', async () => {
     const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Cadence source', mutationId: 'cadence-source', world: SALT_BELOW });
     const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Cadence world', mutationId: 'cadence-export' });
     const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'cadence-start' });
+    const enabled = runtime.setForum({ worldId: simulation.worldId, expectedRevision: simulation.revision,
+        mutationId: 'cadence-forum', enabled: true });
     const maps = lore.listMaps({ scopeId: simulation.worldId });
     expect(maps).toHaveLength(2);
     const [first, second] = maps;
@@ -248,7 +250,7 @@ test('scheduled world ticks honor due sites and tick count', async () => {
     state.database.prepare(`UPDATE multihog_components SET revision = revision + 1, payload = ?, checksum = ?, updated_at = ?
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'scheduler'`)
         .run(payload, createHash('sha256').update(payload).digest('hex'), Date.now(), simulation.worldId);
-    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: enabled.revision,
         expectedScheduleRevision: 0, mutationId: 'cadence-schedule', enabled: true, advanceMinutes: 60, intervalMs: 1000,
         profileId: 'profile', expectedProfileRevision: 1, options: {} });
     state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
@@ -260,7 +262,7 @@ test('scheduled world ticks honor due sites and tick count', async () => {
         calls += 1;
         yield { type: 'delta', text: JSON.stringify({ operation_id: `cadence-${calls}`, operations: [{
             op: 'SET_AREA', area_id: area.id, geometry_append: [`cadence ${calls}`], evidence: 'EVOLVED', cause: 'Scheduled cadence test.',
-        }] }) };
+        }], forum: [{ channel: 'room', text: 'Has anyone seen the fog on the road?' }] }) };
     } };
     const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
         coordinator: { provider, directories, readSecret: () => 'fixture' } });
@@ -268,6 +270,9 @@ test('scheduled world ticks honor due sites and tick count', async () => {
     expect(result.run.status).toBe('finalized');
     expect(lore.getMap(first.entryId).document.areas[0].geometry).toContain('cadence 1');
     expect(lore.getMap(second.entryId).document).toEqual(secondBefore);
+    expect(runtime.readForum(simulation.worldId).posts).toEqual([
+        expect.objectContaining({ siteId: first.entryId, text: 'Has anyone seen the fog on the road?' }),
+    ]);
 });
 
 test('stale ticks and exact retries preserve the independent revision contract', async () => {
@@ -428,10 +433,12 @@ test('a stale concurrent claim cannot receive the same job lease', () => {
     }
 });
 
-test('independent world mode rejects player chronicles without changing the map', async () => {
+test('independent world mode rejects player chronicles without changing the map or publishing a proposed post', async () => {
     const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Chronicle source', mutationId: 'chronicle-source', world: SALT_BELOW });
     const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Chronicle world', mutationId: 'chronicle-export' });
     const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'chronicle-start' });
+    const enabled = runtime.setForum({ worldId: simulation.worldId, expectedRevision: simulation.revision,
+        mutationId: 'chronicle-forum', enabled: true });
     const [map] = lore.listMaps({ scopeId: simulation.worldId });
     const area = lore.getMap(map.entryId).document.areas[0];
     const before = lore.getMap(map.entryId).document;
@@ -439,15 +446,18 @@ test('independent world mode rejects player chronicles without changing the map'
         yield { type: 'delta', text: JSON.stringify({ operation_id: 'player-chronicle', operations: [{
             op: 'SET_AREA', area_id: area.id, geometry_append: ['A world-only change.'], evidence: 'EVOLVED',
             cause: 'World author change.',
-        }], chronicles: [{ area_id: area.id, text: 'The player saw this.' }] }) };
+        }], chronicles: [{ area_id: area.id, text: 'The player saw this.' }],
+        forum: [{ channel: 'room', text: 'This draft comes from a rejected map pass.' }] }) };
     } };
-    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'chronicle-tick',
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: enabled.revision, mutationId: 'chronicle-tick',
         profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 } });
     const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
         coordinator: { provider: playerProvider, directories, readSecret: () => 'fixture' } });
     expect(result.run.status).toBe('failed');
     expect(result.run.error.code).toBe('WORLD_PLAYER_STATE_UNSUPPORTED');
     expect(lore.getMap(map.entryId).document).toEqual(before);
+    expect(runtime.readForum(simulation.worldId).posts).toEqual([]);
+    expect(JSON.stringify(result.run)).not.toContain('This draft comes from a rejected map pass.');
     expect(state.database.prepare('SELECT count(*) AS count FROM chat_messages').get().count).toBe(0);
 });
 

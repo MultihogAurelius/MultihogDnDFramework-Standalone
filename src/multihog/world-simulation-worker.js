@@ -22,7 +22,9 @@ export async function runWorldSimulationTick({ runtime, coordinator, worldId, jo
     }
     const job = runtime.claimNextJob(worldId, { jobId });
     if (!job) return { queued: false, run: requestedRun };
-    runtime.recordLiveProgress?.(worldId, job.runId, { reset: true, phase: 'Starting tick…' });
+    // Reasoning and partial JSON can contain the private inbox or an uncommitted post.
+    const privateOutput = runtime.forumEnabled(worldId);
+    runtime.recordLiveProgress?.(worldId, job.runId, { reset: true, phase: 'Starting tick…', phaseOnly: privateOutput });
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -47,25 +49,31 @@ export async function runWorldSimulationTick({ runtime, coordinator, worldId, jo
                 phase: round > 1 ? `Model round ${round}…` : 'Waiting for model…',
             });
             const requestSignal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal;
-            for await (const event of upstream.dispatch({ ...request, signal: requestSignal })) {
-                controller.signal.throwIfAborted();
-                if (event?.type === 'reasoning' && event.text) {
-                    runtime.recordLiveProgress?.(worldId, job.runId, {
-                        phase: round > 1 ? `Thinking (round ${round})…` : 'Thinking…',
-                        reasoningDelta: event.text,
-                    });
-                } else if (event?.type === 'tool_call' && event.name) {
-                    runtime.recordLiveProgress?.(worldId, job.runId, {
-                        phase: `Calling ${event.name}`,
-                        toolCall: event.name,
-                    });
-                } else if (event?.type === 'delta' && event.text) {
-                    runtime.recordLiveProgress?.(worldId, job.runId, {
-                        phase: round > 1 ? `Writing response (round ${round})…` : 'Writing response…',
-                        outputDelta: event.text,
-                    });
+            try {
+                for await (const event of upstream.dispatch({ ...request, signal: requestSignal, ...(privateOutput ? { privateOutput: true } : {}) })) {
+                    controller.signal.throwIfAborted();
+                    if (event?.type === 'reasoning' && event.text) {
+                        runtime.recordLiveProgress?.(worldId, job.runId, {
+                            phase: round > 1 ? `Thinking (round ${round})…` : 'Thinking…',
+                            ...(!privateOutput ? { reasoningDelta: event.text } : {}),
+                        });
+                    } else if (event?.type === 'tool_call' && event.name) {
+                        runtime.recordLiveProgress?.(worldId, job.runId, privateOutput ? { phase: 'Using a tool…' } : {
+                            phase: `Calling ${event.name}`, toolCall: event.name,
+                        });
+                    } else if (event?.type === 'delta' && event.text) {
+                        runtime.recordLiveProgress?.(worldId, job.runId, {
+                            phase: round > 1 ? `Writing response (round ${round})…` : 'Writing response…',
+                            ...(!privateOutput ? { outputDelta: event.text } : {}),
+                        });
+                    }
+                    yield event;
                 }
-                yield event;
+            } catch (error) {
+                if (!privateOutput || requestSignal.aborted) throw error;
+                // Some upstream error bodies echo the request. Keep them out of the run and timeline.
+                const code = error instanceof MultihogStateError ? error.code : 'PROVIDER_DISPATCH_FAILED';
+                throw new MultihogStateError('The provider could not complete this private simulation pass.', code, 502);
             }
             controller.signal.throwIfAborted();
         },

@@ -14,6 +14,16 @@ async function collect(response, input = requestInput()) {
     return events;
 }
 
+test('private simulation dispatch reaches the provider without writing request or response traces', async () => {
+    const fetchImpl = jest.fn(async () => Response.json({ choices: [{ message: { content: 'Private reply.' } }] }));
+    const onIoLog = jest.fn();
+    const dispatcher = createProviderDispatcher({ fetchImpl, onIoLog, logProviderTraffic: false });
+    const events = await Array.fromAsync(dispatcher.dispatch({ ...requestInput(), stream: false, privateOutput: true }));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'delta', text: 'Private reply.' }));
+    expect(onIoLog).not.toHaveBeenCalled();
+});
+
 test('keyless Custom profiles dispatch without Authorization while retaining saved keys', async () => {
     const profile = { provider: 'custom', config: { endpoint: 'http://127.0.0.1:8080/v1/chat/completions', model: 'qwen' },
         secretRefs: { apiKey: 'api_key_custom' } };
@@ -23,7 +33,8 @@ test('keyless Custom profiles dispatch without Authorization while retaining sav
         return Response.json({ choices: [{ message: { content: 'Ready.' } }] });
     } });
     const request = { profile, stream: false, messages: [] };
-    await expect(dispatcher.dispatch(request).next()).resolves.toMatchObject({ value: { text: 'Ready.' } });
+    const [reply] = await Array.fromAsync(dispatcher.dispatch(request));
+    expect(reply).toMatchObject({ text: 'Ready.' });
     const secrets = resolveGenerationSecrets({}, profile.secretRefs, { readSecret: () => 'saved-custom-key' });
     expect(buildProviderRequest({ ...request, secrets }).headers.Authorization).toBe('Bearer saved-custom-key');
     expect(() => resolveGenerationSecrets({}, { apiKey: { key: 'api_key_custom', id: 'named-key' } }, { readSecret: () => '' }))
@@ -125,7 +136,8 @@ test('OpenAI dispatch sends only supported chat completion parameters', async ()
         });
         return Response.json({ choices: [{ message: { content: '{}' } }] });
     } });
-    await expect(dispatcher.dispatch({ ...input, stream: false }).next()).resolves.toMatchObject({ value: { text: '{}' } });
+    const [reply] = await Array.fromAsync(dispatcher.dispatch({ ...input, stream: false }));
+    expect(reply).toMatchObject({ text: '{}' });
 });
 
 test('provider requests repair legacy SillyTavern reasoning values', () => {

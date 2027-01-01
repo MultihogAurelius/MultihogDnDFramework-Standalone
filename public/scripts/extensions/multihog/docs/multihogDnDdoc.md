@@ -1243,6 +1243,12 @@ Pan, zoom, pause, seek, step between events, change speed, or follow one travele
 
 ---
 
+### Writers’ Room
+
+Open **Writers’ Room** in an independent **Simulate a World** session to reveal the private discussion. Choose **Enable Writers’ Room**, then advance time as usual. Site GMs can start a thread, reply, or stay silent during their ordinary passes. The feed includes quiet passes that produce a post. Use **Thread** to follow a conversation. A post shows what a GM proposed or discussed. See the Chronicle for committed events.
+
+Each independent world starts with the room off. Disabling it preserves the retained feed and pauses new posts and inbox delivery. The author feed may contain spoilers. Saved and launched copies start their own discussion.
+
 ## Slash Commands (summary)
 
 | Command | Purpose |

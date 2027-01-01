@@ -16129,6 +16129,26 @@ html.rt-cyoa-active #send_textarea::placeholder {
 
 /* Shared Simple vs. Advanced simulation chrome. */
 .rt-sim-stack { display: flex; flex-direction: column; gap: 10px; }
+.rt-world-forum {
+    padding: 12px;
+    border: 1px solid rgba(148, 181, 220, .36);
+    border-radius: 12px;
+    background: rgba(99, 138, 187, .10);
+}
+.rt-world-forum[hidden] { display: none; }
+.rt-world-forum .rt-world-library-button {
+    border-color: rgba(148, 181, 220, .46);
+    background: rgba(99, 138, 187, .16);
+}
+.rt-world-forum .rt-world-library-button:is(:hover, :focus-visible):not(:disabled) {
+    border-color: rgba(167, 202, 242, .85);
+    background: rgba(99, 138, 187, .32);
+}
+.rt-world-forum-feed { list-style: none; margin: 0; padding: 0; }
+.rt-world-forum-feed li { padding: 9px 0; overflow-wrap: anywhere; }
+.rt-world-forum-feed li + li { border-top: 1px solid rgba(148, 181, 220, .23); }
+.rt-world-forum-feed small { display: block; opacity: .8; }
+.rt-world-forum-feed p { margin: 5px 0 0; white-space: pre-wrap; }
 .rt-sim-stack > .rt-sim-preset-btn { align-self: flex-start; }
 .rt-sim-stack > .rt-sim-presets,
 .rt-sim-stack > .rt-sim-advanced-settings { margin-top: 0; }

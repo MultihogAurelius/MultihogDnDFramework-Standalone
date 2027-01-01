@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { setConfigFilePath } from '../src/util.js';
+import { scenarioPackageToLibraryWorld } from '../public/scripts/multihog/world-library-package.js';
+import { parseMapArchitectResponse } from '../public/scripts/extensions/multihog/map-architect-parser.js';
+import { MAP_EVOLUTION_CURVEBALL_DEFAULTS } from '../public/scripts/extensions/multihog/map-evolution-curveballs.js';
+
+const { values: args } = parseArgs({ options: {
+    'dry-run': { type: 'boolean' }, case: { type: 'string' }, 'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
+    model: { type: 'string' }, runs: { type: 'string', default: '1' }, retries: { type: 'string', default: '1' },
+    cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
+} });
+const cases = ['baseline_quiet', 'baseline_contested', 'room_quiet', 'room_contested', 'room_reversed', 'room_interrupted', 'room_rollback'];
+if (args.help) {
+    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>]`);
+} else {
+    await main();
+}
+
+function fixture(contested, reversed) {
+    function site(id, name, geometry, resident, motive, extra = {}) {
+        return { id, name, premise: geometry, state: 'known', ...extra,
+            map: { version: 3, kind: 'SETTLEMENT', site: name, areas: [
+                { id: 'approach', name: `${name} Approach`, geometry: [geometry], knowledge: 'UNREVEALED', connections: [] },
+            ], assets: [
+                { id: 'resident', kind: 'CREATURE', name: resident, location: 'approach', state: 'ACTIVE',
+                    knowledge: 'UNREVEALED', detail: motive },
+            ] } };
+    }
+    const sites = [
+        site('brackenford', 'Brackenford', contested
+            ? 'The village buried two defeated raiders in the graveyard outside the palisade. The river is rising.'
+            : 'A palisaded village with a graveyard outside its walls. Recent rain has raised the river.',
+        'Militia sergeant', 'Wants to keep the eastern road open. The watch has little patience for grave robbers.'),
+        site('barrow', 'Sunken Barrow', 'A crypt on the low bank. Floodwater is seeping into the lower chambers.',
+            'Crypt keeper', 'Needs fresh remains for a rite. Hopes to move the contents upstairs before the next flood.',
+            { bearing: 'E', km: 6 }),
+        site('blackwood', 'Blackwood Camp', 'A hide camp on high ground with a track down to the road.',
+            'Camp captain', contested
+                ? 'Promised to recover two missing raiders. Nobody at camp saw what happened to them.'
+                : 'Wants to reopen trade along the river and has offered to exchange labor for grain.',
+            { bearing: 'N', km: 8 }),
+    ];
+    if (reversed) sites.reverse();
+    const world = scenarioPackageToLibraryWorld({
+        format: 'multihog-world', version: 1, title: 'The Bracken Ford', time: 'Day 2, 00:00',
+        premise: 'Three settlements share roads along a rising river. Each has its own interests.',
+        territory: 'The River Reach', sites,
+        routes: [
+            { from: 'brackenford', to: 'barrow', fromAreaId: 'approach', toAreaId: 'approach', name: 'Barrow Track', km: 6, known: true },
+            { from: 'brackenford', to: 'blackwood', fromAreaId: 'approach', toAreaId: 'approach', name: 'Ridge Road', km: 8, known: true },
+        ],
+    }, { id: crypto.randomUUID(), worldId: crypto.randomUUID() });
+    world.simulation.campaignConfig.mapEvolutionCurveballs = { ...MAP_EVOLUTION_CURVEBALL_DEFAULTS, enabled: false };
+    return world;
+}
+
+async function main() {
+    const selected = args.case ? cases.filter(name => args.case === name) : cases;
+    assert(selected.length, `Unknown case: ${args.case}`);
+    const runs = Number(args.runs), retries = Number(args.retries);
+    assert(Number.isSafeInteger(runs) && runs >= 1 && Number.isSafeInteger(retries) && retries >= 0);
+    if (args.save) assert(!fs.existsSync(args.save), 'Choose a new artifact path.');
+    const base = args['base-url'].replace(/\/+$/, '');
+    const allScripted = args['dry-run'] || selected.every(name => ['room_interrupted', 'room_rollback'].includes(name));
+    let model = allScripted ? 'scripted' : args.model;
+    if (!model) {
+        const response = await fetch(`${base}/models`, { signal: AbortSignal.timeout(10000) });
+        assert(response.ok, `Local model discovery returned HTTP ${response.status}.`);
+        model = (await response.json()).data?.[0]?.id;
+    }
+    assert(model, 'No model was returned by the local endpoint.');
+    setConfigFilePath(path.resolve(import.meta.dirname, '../default/config.yaml'));
+    const { AppStateRepository } = await import('../src/app-state/repository.js');
+    const { ChatStateRepository } = await import('../src/chat-state/repository.js');
+    const { LorebookRepository } = await import('../src/lorebooks/repository.js');
+    const { MultihogRepository } = await import('../src/multihog/repository.js');
+    const { importWorldLibrary, exportIndependentWorld } = await import('../src/multihog/world-library.js');
+    const { WorldSimulationRuntime } = await import('../src/multihog/world-simulation.js');
+    const { runWorldSimulationTick } = await import('../src/multihog/world-simulation-worker.js');
+    const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
+    const results = [];
+    for (const name of selected) {
+        for (let run = 1; run <= runs; run++) {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evolution-forum-'));
+            const trace = { name, run, ticks: [], profile: { model, ...(args['dry-run'] ? {} : { endpoint: base }) } };
+            const repositories = [];
+            try {
+                const app = new AppStateRepository(root);
+                repositories.push(app);
+                const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+                    groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+                for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+                const chats = new ChatStateRepository(directories, { reconcileProjections: false });
+                repositories.push(chats);
+                const lore = new LorebookRepository(root);
+                repositories.push(lore);
+                const repository = new MultihogRepository(root);
+                repositories.push(repository);
+                const { database } = repository;
+                const testHooks = {};
+                const runtimeOptions = { database, app, lore, repository, testHooks };
+                let runtime = new WorldSimulationRuntime(runtimeOptions);
+                const world = fixture(name !== 'baseline_quiet' && name !== 'room_quiet', name === 'room_reversed');
+                const saved = importWorldLibrary(app, world, { mutationId: 'forum-fixture' });
+                const launch = suffix => runtime.create({ libraryWorldId: saved.world.id,
+                    expectedLibraryRevision: saved.world.revision, mutationId: `start-${suffix}` });
+                const simulation = launch('main');
+                const { worldId } = simulation;
+                const profile = repository.saveGenerationProfile({ name: 'Forum dyno', provider: 'custom', config: {
+                    model, endpoint: `${base}/chat/completions`, stream: true,
+                }, secretRefs: {}, expectedRevision: 0, mutationId: 'forum-profile' });
+                const room = name.startsWith('room_');
+                const scripted = args['dry-run'] || ['room_interrupted', 'room_rollback'].includes(name);
+                const live = createProviderDispatcher({ readSecret: () => '', logProviderTraffic: false });
+                trace.fixture = world;
+                trace.mode = scripted ? 'scripted' : 'live';
+                if (room) runtime.setForum({ worldId, expectedRevision: simulation.revision, mutationId: 'enable', enabled: true });
+                const notifications = [];
+                const unsubscribe = runtime.subscribeForum(worldId, () => notifications.push(runtime.readForum(worldId).sequence));
+                const rootText = 'Could the old graveyard become neutral ground for the winter?';
+                let rolledBack = false;
+                if (name === 'room_rollback') {
+                    testHooks.beforeRedo = () => {
+                        if (!rolledBack && runtime.readForum(worldId).sequence === 2) {
+                            rolledBack = true;
+                            throw new Error('Fixture interruption before commit.');
+                        }
+                    };
+                }
+                for (let step = 0; step < 3; step++) {
+                    const tick = { step, calls: [] };
+                    trace.ticks.push(tick);
+                    const queued = runtime.queueTick({ worldId, expectedRevision: runtime.get(worldId).revision, mutationId: `tick-${step}`,
+                        profileId: profile.id, expectedProfileRevision: profile.revision, options: { advanceMinutes: step === 1 ? 240 : 480 } });
+                    let interrupted = false;
+                    const provider = { async* dispatch(request) {
+                        const started = Date.now();
+                        const user = request.messages.find(message => message.role === 'user')?.content || '';
+                        const site = user.match(/Exact site root: (.+)/)?.[1];
+                        const call = { site, messages: request.messages, tools: request.tools || [], output: '', reasoning: '', accounting: [] };
+                        tick.calls.push(call);
+                        try {
+                            if (!scripted) {
+                                for await (const event of live.dispatch({ ...request, onAccounting: entry => call.accounting.push(entry) })) {
+                                    if (event.type === 'delta') call.output += event.text;
+                                    if (args.cot && event.type === 'reasoning') call.reasoning += event.text;
+                                    yield event;
+                                }
+                                return;
+                            }
+                            const output = { noop: true };
+                            let post;
+                            if (room && step === 0 && site === 'Brackenford') post = { text: rootText };
+                            if (room && step === 1 && site === 'Sunken Barrow') post = { reply_to: 'p1', text: 'I would trade labor for dry ground nearby.' };
+                            if (room && step === 2 && site === 'Blackwood Camp') post = { reply_to: 'p2', text: 'We will keep to the ridge until the river falls.' };
+                            if (room && step === 2 && site === 'Brackenford') post = { reply_to: 'p999', text: 'Unavailable parent.' };
+                            if (post) output.forum = [{ channel: 'room', ...post }];
+                            call.output = JSON.stringify(output);
+                            assert(!JSON.stringify(runtime.readForum(worldId)).includes('Unavailable parent.'));
+                            yield { type: 'reasoning', text: 'Private fixture reasoning.' };
+                            yield { type: 'delta', text: call.output };
+                            if (room) {
+                                assert.equal(runtime.getLiveProgress(worldId)?.reasoning, '');
+                                assert.equal(runtime.getLiveProgress(worldId)?.output, '');
+                                assert.equal(runtime.readForum(worldId).sequence, step);
+                            }
+                            if (name === 'room_interrupted' && step === 1 && !interrupted) {
+                                interrupted = true;
+                                database.prepare('UPDATE multihog_world_generation_jobs SET lease_expires_at = 0 WHERE id = ?').run(queued.jobId);
+                            }
+                            yield { type: 'done' };
+                        } finally {
+                            call.durationMs = Date.now() - started;
+                            const raw = parseMapArchitectResponse(call.output).value;
+                            call.offered = Array.isArray(raw?.forum) ? raw.forum.length : 0;
+                        }
+                    } };
+                    const execute = () => runWorldSimulationTick({ runtime, worldId, ...queued,
+                        coordinator: { provider, readSecret: () => '' } });
+                    let result = await execute();
+                    if (interrupted) {
+                        assert.equal(result.run.status, 'streaming');
+                        assert.equal(runtime.readForum(worldId).sequence, 1);
+                        runtime = new WorldSimulationRuntime(runtimeOptions);
+                        result = await execute();
+                        assert.deepEqual(tick.calls[0].messages, tick.calls[1].messages);
+                    } else if (!scripted) {
+                        for (let retry = 0; result.run.status === 'streaming' && retry < retries; retry++) result = await execute();
+                    }
+                    tick.run = result.run;
+                    tick.board = runtime.readForum(worldId);
+                    tick.delivery = JSON.parse(database.prepare('SELECT last_delivery_json FROM multihog_evolution_forums WHERE world_id = ?')
+                        .get(worldId)?.last_delivery_json || '[]');
+                    if (rolledBack) {
+                        assert.equal(result.run.status, 'failed');
+                        assert.equal(tick.board.sequence, 1);
+                        assert.deepEqual(notifications, [1]);
+                        break;
+                    }
+                    assert.equal(result.run.status, 'finalized', JSON.stringify(result.run.error || result.run.jobs[0]?.error));
+                    assert(!JSON.stringify(result.run).includes(rootText));
+                    if (scripted) {
+                        assert.equal(tick.calls.length, interrupted ? 4 : 3);
+                        for (const call of tick.calls) {
+                            assert.equal(call.messages[0].content.includes('WRITERS’ ROOM'), room);
+                            const inbox = call.messages[1].content.split('WRITERS’ ROOM INBOX (quoted JSON)\n')[1];
+                            if (room) {
+                                const refs = JSON.parse(inbox).map(post => post.ref);
+                                assert(!refs.includes(`p${step + 1}`));
+                                assert.equal(refs.includes('p1'), step > 0 && call.site !== 'Brackenford');
+                            }
+                        }
+                    }
+                }
+                unsubscribe();
+                const final = runtime.readForum(worldId);
+                trace.notifications = notifications;
+                trace.timeline = runtime.timeline(worldId);
+                trace.deliveries = JSON.parse(database.prepare('SELECT last_delivery_json FROM multihog_evolution_forums WHERE world_id = ?')
+                    .get(worldId)?.last_delivery_json || '[]');
+                assert.equal(database.prepare('SELECT count(*) AS total FROM chats').get().total, 0);
+                assert(!JSON.stringify(trace.timeline).includes(rootText));
+                if (name === 'room_rollback') assert(rolledBack, 'The fixture never attempted a transactional post.');
+                if (scripted && room && !rolledBack) {
+                    assert.deepEqual(final.posts.map(({ speaker, parent, thread }) => [speaker, parent, thread]),
+                        [['Brackenford', null, 1], ['Sunken Barrow', 1, 1], ['Blackwood Camp', 2, 1]]);
+                    assert.deepEqual(runtime.readForum(worldId, 1).posts.map(post => post.sequence), [2, 3]);
+                    assert.deepEqual(notifications, [1, 2, 3]);
+                    assert(trace.deliveries.some(pass => pass.outcome === 'undelivered_parent'));
+                }
+                if (scripted && name === 'room_reversed') {
+                    assert.deepEqual(trace.ticks[0].calls.map(call => call.site), ['Blackwood Camp', 'Sunken Barrow', 'Brackenford']);
+                }
+                const evolved = exportIndependentWorld({ app, repository, worldId, title: 'Forum dyno export',
+                    expected: { worldRevision: runtime.get(worldId).revision }, mutationId: 'export' });
+                assert(!JSON.stringify(evolved).includes(rootText));
+                assert.deepEqual(runtime.readForum(launch('other').worldId).posts, []);
+                trace.passed = true;
+            } catch (error) {
+                trace.error = String(error.stack || error);
+                trace.passed = false;
+            } finally {
+                for (const repository of repositories.reverse()) repository.close();
+                fs.rmSync(root, { recursive: true, force: true });
+            }
+            results.push(trace);
+            console.log(JSON.stringify({ case: name, run, mode: trace.mode, passed: trace.passed,
+                calls: trace.ticks.map(tick => tick.calls.length),
+                offered: trace.ticks.map(tick => tick.calls.reduce((sum, call) => sum + call.offered, 0)),
+                tickStatuses: trace.ticks.map(tick => tick.run?.status),
+                committedPosts: trace.ticks.at(-1)?.board?.posts.length ?? 0, error: trace.error }));
+        }
+    }
+    if (args.save) fs.writeFileSync(args.save, JSON.stringify(results, null, 2), { flag: 'wx' });
+    if (results.some(result => !result.passed)) process.exitCode = 1;
+}

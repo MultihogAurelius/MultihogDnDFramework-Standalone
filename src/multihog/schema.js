@@ -436,6 +436,31 @@ export function ensureMultihogSchema(database) {
         ) STRICT;
         CREATE INDEX IF NOT EXISTS multihog_world_jobs_ready
             ON multihog_world_generation_jobs(world_id, status, next_attempt_at, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forums (
+            world_id TEXT PRIMARY KEY REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            sequence INTEGER NOT NULL DEFAULT 0,
+            pinned_job TEXT,
+            cutoff INTEGER NOT NULL DEFAULT 0,
+            last_window INTEGER,
+            last_delivery_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(last_delivery_json))
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forum_posts (
+            world_id TEXT NOT NULL REFERENCES multihog_evolution_forums(world_id) ON DELETE CASCADE,
+            sequence INTEGER NOT NULL,
+            site_id TEXT NOT NULL,
+            speaker TEXT NOT NULL,
+            minutes INTEGER NOT NULL,
+            time_label TEXT NOT NULL,
+            text TEXT NOT NULL,
+            thread INTEGER NOT NULL,
+            thread_site_id TEXT NOT NULL,
+            parent INTEGER,
+            source_job TEXT NOT NULL,
+            committed_at INTEGER NOT NULL,
+            PRIMARY KEY (world_id, sequence),
+            UNIQUE (world_id, site_id, minutes)
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_world_evolution_history (
             id TEXT PRIMARY KEY,
             world_id TEXT NOT NULL REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,

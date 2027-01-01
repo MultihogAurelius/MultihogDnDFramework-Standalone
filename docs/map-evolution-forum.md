@@ -1,6 +1,26 @@
 # Map Evolution Forum
 
-**Proposed. First Map Evolution experiment, ahead of [persistent groups and XP](map-evolution-entity-xp-spec.md#9-staged-delivery-and-dynos).** No runtime or dyno cases have shipped for the forum. Start with three site GMs talking to one another in an independent world. Make their conversation watchable. The experiment is worthwhile even if it costs more tokens.
+**Implemented for independent worlds.** The Writers’ Room is available in **Simulate a World** as an opt-in experiment. Campaign support, Reports, Faction Dispatches, and semantic evaluation are follow-up work. The room precedes [persistent groups and XP](map-evolution-entity-xp-spec.md#9-staged-delivery-and-dynos).
+
+## What shipped
+
+Open an independent simulation, choose **Writers’ Room** to reveal the private feed, and enable the room for that world. The feed shows committed posts in sequence and lets an observer follow a thread. Disabling the room pauses new contributions and delivery. The retained discussion remains available to the author. A new copy starts disabled with an empty board.
+
+- [The executor](../src/multihog/map-evolution-executor.js) offers the room on each due site's final pass in the tick. Earlier arrival passes and direct edits have no inbox. The [Prompt Library](../public/scripts/multihog/prompt-registry.js) shows the fixed room contract. Forum fields are extracted before map validation.
+- [The independent runtime](../src/multihog/world-simulation.js) seals one sequence cutoff at claim. A world admits one active generation run. While it runs, previous posts are immutable and the room setting is revision-fenced. A reclaimed lease can rebuild identical excerpts from the stored cutoff. Site decisions can receive only posts earlier than both their decision and the tick boundary. [The room store](../src/multihog/evolution-forum.js) caps the inbox at six entries and 1,600 serialized characters, with parent context counted in that budget. It tracks delivered references, budget omissions, expired parents and actual replies in the latest committed window.
+- [The completion transaction](../src/multihog/world-simulation.js) validates the lease and inspected revisions, commits the site outcome, and publishes accepted posts. It records malformed contributions on otherwise accepted passes. A quiet post adds no lore write or Chronicle event. The board keeps 256 posts per runtime UUID, uses the scope and sequence as each post's immutable identity, and keeps a separate time watermark after pruning. Independent runtime deletion cascades to its board. Independent ticks have no rewind operation.
+- [The observer endpoint](../src/endpoints/multihog.js) reads from the authenticated user's database and checks the requested runtime on subscribe and delivery. The [panel](../public/scripts/multihog/world-forum-panel.js) opens a dedicated SSE connection on disclosure, reconnects by sequence, and batches feed changes on animation frames. Room-enabled ticks expose phase updates through the existing progress view. Prompt and response traces from these ticks are kept out of the ordinary preview and provider logs.
+
+### Offline verification
+
+```sh
+node scripts/test-evolution-forum.js --dry-run --case baseline_quiet
+node scripts/test-evolution-forum.js --dry-run --case baseline_contested
+node scripts/test-evolution-forum.js --dry-run --save <new-local-path>
+npm --prefix tests run test:unit -- --runTestsByPath evolution-forum.test.js world-simulation.test.js world-library-http.test.js manual-evolution.test.js
+```
+
+The dyno uses the production independent queue with a disposable SQLite database for each run. Its Brackenford, Sunken Barrow and Blackwood Camp fixtures share two roads. Quiet and contested starts share the same tick pattern and have curveballs disabled. Scripted checks cover same-window isolation, reversed site order, variable elapsed windows, quiet posts, a missing reply reference, lease loss and reclaim, rollback, and copy/export isolation. The route test checks authenticated scope and sequence reconnect. The campaign tests exercise the existing room-disabled paths. Run a baseline case, then its matched room case without `--dry-run` for local model evidence when live inference is authorized. Add `--cot` only when private local traces are needed. Natural dialogue, semantic leakage and long-run effects remain unmeasured.
 
 ## The first scene we want to watch
 
@@ -24,7 +44,7 @@ This is an illustration, never a seed conversation or a required plot. The inter
 
 [World Currents](world-simulation-and-scenario-authoring.md#world-currents-and-world-evolution-dyno) produces regional reports through its own agent. Campaign sites can receive those reports. Independent world passes currently suppress them. [Transit](map-evolution-transit-plan.md) carries actual travelers and handoffs between maps. Neither lets a quiet village ask another GM for a complication and hear a counterproposal.
 
-Keep both systems intact. The forum is horizontal communication among existing site passes. No new model, background speaker, chat dependency or scheduler. One site identity represents the GM across invocations, even if a different model runs the next pass. Launch with a world-level opt-in, off by default. Off means no additional prompt, schema, calls or delivery. Test campaign and [independent world](living-world-library.md) paths separately.
+The forum is horizontal communication among existing site passes. No new model, background speaker, chat dependency or scheduler. One site identity represents the GM across invocations, even if a different model runs the next pass. The [independent world](living-world-library.md) opt-in defaults off. Off means no additional prompt, response field, model calls or delivery. Evaluate campaign activation separately.
 
 ## Who can know what
 
@@ -45,7 +65,7 @@ A report can say the villagers buried two raiders. The village GM can mention th
 
 Ship the Writers’ Room end to end first. A site can open a world-visible thread or reply to a visible post during ordinary scheduled evolution or simulation, including a quiet pass. A reply is still public to that room. No private messages, adjacency requirement or prerequisite faction schema. A distant GM can contribute an idea without gaining physical access. Exclude direct author edits, corrections as independent speakers and en-route encounters as separate authors.
 
-**Proposed addition to the existing final response** (illustrative, optional):
+**Optional field in the existing final response:**
 
 ```json
 {
@@ -97,7 +117,7 @@ Stream committed posts through scoped server events with sequence-based reconnec
 
 ## Build and dyno sequence
 
-Extend the [Transit harness](../scripts/test-transit-prompt.js) and its existing campaign progression fixtures where appropriate. The cases below are proposals. Register real case names, commands and save syntax in [AGENTS.md](../AGENTS.md#simulation-telemetry-harnesses-local-dyno) when runnable. Use the production queue, disposable databases and ordinary models. Measure unchanged behavior first. Keep World Currents, curveballs, schedules and model settings fixed within each comparison.
+Use [the Forum dyno](../scripts/test-evolution-forum.js) for the standalone runtime and extend the [Transit harness](../scripts/test-transit-prompt.js) for later campaign comparisons where appropriate. The table covers the remaining experiments and their evidence gates. Use the production queue, disposable databases and ordinary models. Measure unchanged behavior first. Keep World Currents, curveballs, schedules and model settings fixed within each comparison.
 
 | Stage | Experiment | Evidence to advance |
 | --- | --- | --- |
@@ -113,4 +133,4 @@ Extend the [Transit harness](../scripts/test-transit-prompt.js) and its existing
 
 Report first-shot success, correction recovery, unresolved cases, skips, infrastructure failures, token usage, calls and latency by arm. Preserve local artifacts and exact settings. Run offline invariants before authorized local inference. Block release on authority, persistence or visibility failures. Treat cost as a measurement for this opt-in experiment. Update this spec, the player guide and Prompt Library alongside implementation.
 
-**First handoff.** Capture the three-site baseline, then build the smallest observable room in stage 1. Leave report and faction channels disabled until their own tests exist. No dependency on atomization, XP, Agentic mode or new gameplay mechanics.
+**Next handoff.** Run the same quiet and contested three-site worlds with and without the room, using a local model. Then pair the password scenario with and without an actual courier handoff. Evaluate what the GMs propose, how site actors acquire knowledge, and which local choices become history before expanding the room to campaigns.

@@ -11,6 +11,7 @@ import { seedLibraryWorld } from './world-library-install.js';
 import { getWorldLibrary } from './world-library.js';
 import { MultihogRevisionConflictError, MultihogStateError } from './errors.js';
 import { assertIndependentInputRevisions } from './world-input-revisions.js';
+import { commitForumWindow, FORUM_RETAINED_POSTS, forumState, pinForum, readForumPosts } from './evolution-forum.js';
 import { NATIVE_WORLD_PROFILE_ID, readNativeGenerationProfile } from './native-profile-capture.js';
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 
@@ -19,6 +20,7 @@ export { NATIVE_WORLD_PROFILE_ID } from './native-profile-capture.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HISTORY_LIMIT = 16 * 1024 * 1024;
 const TIMELINE_PAYLOAD_LIMIT = 1024 * 1024;
+const forumListenersByDatabase = new WeakMap();
 const json = value => JSON.stringify(value ?? null);
 const parse = (value, fallback = null) => {
     try { return JSON.parse(value); } catch { return fallback; }
@@ -178,6 +180,63 @@ export class WorldSimulationRuntime {
         this.testHooks = testHooks;
         this.liveProgress = new Map();
         this.liveListeners = new Map();
+        if (!forumListenersByDatabase.has(database)) forumListenersByDatabase.set(database, new Map());
+        this.forumListeners = forumListenersByDatabase.get(database);
+    }
+
+    forumEnabled(worldId) {
+        return Boolean(forumState(this.database, worldId)?.enabled);
+    }
+
+    readForum(worldId, after = null) {
+        return readSnapshot(this.database, () => {
+            const { id } = worldRow(this.database, worldId);
+            const board = forumState(this.database, id);
+            const sequence = board?.sequence ?? 0;
+            const floor = Math.max(0, sequence - FORUM_RETAINED_POSTS);
+            const reset = after === null || after < floor || after > sequence;
+            return { enabled: Boolean(board?.enabled), sequence, floor, reset,
+                posts: readForumPosts(this.database, id, reset ? 0 : after) };
+        });
+    }
+
+    subscribeForum(worldId, listener) {
+        const { id } = worldRow(this.database, worldId);
+        const listeners = this.forumListeners.get(id) || new Set();
+        this.forumListeners.set(id, listeners);
+        listeners.add(listener);
+        return () => {
+            listeners.delete(listener);
+            if (!listeners.size) this.forumListeners.delete(id);
+        };
+    }
+
+    #notifyForum(worldId) {
+        for (const listener of this.forumListeners.get(worldId) || []) {
+            try { listener(); } catch { /* disconnected observer */ }
+        }
+    }
+
+    setForum({ worldId, expectedRevision, mutationId, enabled }) {
+        const id = requiredWorldId(worldId);
+        requiredRevision(expectedRevision);
+        if (typeof enabled !== 'boolean') throw new MultihogStateError('Choose whether to enable the Writers’ Room.', 'INVALID_FORUM_SETTING', 400);
+        const result = this.#mutation(mutationId, { action: 'world.simulation.forum', worldId: id, expectedRevision, enabled }, () => {
+            const world = worldRow(this.database, id);
+            if (world.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, world.revision);
+            const active = this.database.prepare(`SELECT 1 FROM multihog_world_generation_runs
+                WHERE world_id = ? AND status IN ('queued', 'streaming') LIMIT 1`).get(id);
+            if (active) throw new MultihogStateError('Wait for the tick to finish before changing the Writers’ Room.',
+                'WORLD_SIMULATION_IN_PROGRESS', 409);
+            if (enabled === this.forumEnabled(id)) return { enabled, revision: world.revision };
+            const now = Date.now();
+            this.database.prepare(`INSERT INTO multihog_evolution_forums (world_id, enabled) VALUES (?, ?)
+                ON CONFLICT(world_id) DO UPDATE SET enabled = excluded.enabled, pinned_job = NULL`).run(id, Number(enabled));
+            this.database.prepare('UPDATE multihog_world_simulations SET revision = revision + 1, updated_at = ? WHERE id = ?').run(now, id);
+            return { enabled, revision: world.revision + 1 };
+        });
+        this.#notifyForum(id);
+        return result;
     }
 
     /** Subscribe to in-memory live progress updates for a running simulation tick. */
@@ -205,14 +264,15 @@ export class WorldSimulationRuntime {
     }
 
     /** Record bounded in-memory streaming progress (CoT, tool calls, phase) for a running tick. */
-    recordLiveProgress(worldId, runId, { reset = false, phase, reasoningDelta, outputDelta, toolCall, round } = {}) {
+    recordLiveProgress(worldId, runId, { reset = false, phase, reasoningDelta, outputDelta, toolCall, round, phaseOnly = false } = {}) {
         const key = String(worldId || '');
         if (!key || !runId) return;
         const MAX_REASONING = 12000;
         const MAX_OUTPUT = 2000;
         const prev = (!reset && this.liveProgress.get(key)?.runId === runId)
             ? this.liveProgress.get(key)
-            : { runId, phase: '', reasoning: '', output: '', toolCalls: [], round: 0, updatedAt: Date.now() };
+            : { runId, phase: '', reasoning: '', output: '', toolCalls: [], round: 0, updatedAt: Date.now(),
+                ...(phaseOnly ? { phaseOnly: true } : {}) };
         const next = {
             ...prev,
             runId,
@@ -338,6 +398,7 @@ export class WorldSimulationRuntime {
             this.database.prepare('DELETE FROM multihog_world_simulations WHERE id = ?').run(id);
             return { deleted: true, simulationId: id, worldId: id, revision: expectedRevision };
         });
+        this.#notifyForum(id);
         try { this.lore.reconcileProjections(); } catch { /* Dirty projections retry without undoing the committed delete. */ }
         return result;
     }
@@ -650,6 +711,7 @@ export class WorldSimulationRuntime {
                     lease_token = ?, lease_expires_at = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?`)
                     .run(attempt, leaseToken, now + 180000, now, job.id);
                 this.database.prepare('UPDATE multihog_world_generation_runs SET status = \'streaming\', updated_at = ? WHERE id = ?').run(now, job.run_id);
+                pinForum(this.database, id, job.id);
                 return { id: job.id, runId: job.run_id, leaseToken, attempt };
             });
         if (!result) return null;
@@ -670,11 +732,12 @@ export class WorldSimulationRuntime {
     recordProviderAccounting() { return null; }
 
     completeJob({ jobId, leaseToken, output = null, error = null, componentWrites = [], loreWrite = null, loreRepository = this.lore,
-        simulationTransit = null, loreChecks = null }) {
+        simulationTransit = null, loreChecks = null, forumPasses = null }) {
         const id = String(jobId || '');
         const result = this.#mutation(`world-job-complete:${id}:${leaseToken}`,
             { action: 'world.simulation.complete', jobId: id, leaseToken, output, error,
                 ...(loreChecks ? { loreChecks } : {}),
+                ...(forumPasses?.length ? { forumPasses } : {}),
                 componentWrites, loreWrite: loreWrite ? { operations: loreWrite.operations, expectedScopeRevision: loreWrite.expectedScopeRevision,
                     expectedBookRevisions: loreWrite.expectedBookRevisions } : null }, () => {
                 const now = Date.now();
@@ -779,8 +842,10 @@ export class WorldSimulationRuntime {
                     .run(now, now, run.id);
                 this.database.prepare('UPDATE multihog_world_simulations SET revision = revision + 1, status = \'ready\', updated_at = ? WHERE id = ?')
                     .run(now, worldId);
+                if (forumPasses?.length) commitForumWindow(this.database, { worldId, jobId: id, now, passes: forumPasses });
                 return runView(this.database, this.database.prepare('SELECT * FROM multihog_world_generation_runs WHERE id = ?').get(run.id));
             });
+        if (forumPasses?.some(pass => pass.contribution.outcome === 'posted')) this.#notifyForum(result.worldId);
         if (loreWrite) {
             try { this.lore.reconcileProjections(); } catch { /* Dirty projections retry without rolling back committed world state. */ }
         }

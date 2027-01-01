@@ -1500,6 +1500,19 @@ body.rt-theme-light-active .rt-sim-live-cot {
     border-color: rgba(3, 105, 161, .28);
     background: rgba(14, 116, 144, .06);
 }
+body.rt-theme-light-active .rt-world-forum {
+    background: rgba(65, 107, 163, .08);
+    border-color: rgba(49, 88, 140, .35);
+}
+body.rt-theme-light-active .rt-world-forum .rt-world-library-button {
+    border-color: rgba(49, 88, 140, .52);
+    background: rgba(65, 107, 163, .10);
+}
+body.rt-theme-light-active .rt-world-forum .rt-world-library-button:is(:hover, :focus-visible):not(:disabled) {
+    border-color: rgba(49, 88, 140, .80);
+    background: rgba(65, 107, 163, .20);
+}
+body.rt-theme-light-active .rt-world-forum-feed li + li { border-top-color: rgba(49, 88, 140, .23); }
 body.rt-theme-light-active .rt-sim-live-cot > summary {
     color: #0c4a6e;
 }
