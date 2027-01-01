@@ -73,6 +73,7 @@ const { values: args } = parseArgs({
         model: { type: 'string' },
         'compress-threshold': { type: 'string' },
         days: { type: 'string' },
+        'soak-scenario': { type: 'string' },
         'tick-hours': { type: 'string' },
         'reasoning-effort': { type: 'string' },
         'reasoning-budget': { type: 'string' },
@@ -90,7 +91,7 @@ const { values: args } = parseArgs({
 });
 
 if (args.help) {
-    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|champions|mechanical|progression-mechanical|progression|siege|long|tristram|combined|enroute|feudal|feudal_narrator|delve] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--days <n>] [--tick-hours <n>] [--reasoning-effort <tier>] [--reasoning-budget <n>] [--retries <n>] [--runs <n>] [--cot] [--save <path>] [--verbose]');
+    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|champions|mechanical|progression-mechanical|progression|siege|long|tristram|combined|enroute|feudal|feudal_narrator|delve] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--days <n>] [--soak-scenario <name>] [--tick-hours <n>] [--reasoning-effort <tier>] [--reasoning-budget <n>] [--retries <n>] [--runs <n>] [--cot] [--save <path>] [--verbose]');
     process.exit(0);
 }
 
@@ -3900,11 +3901,12 @@ if (!selected.length) {
 }
 
 const LIVE_SUITES = ['control-room', 'winter', 'champions', 'progression', 'siege', 'long', 'tristram', 'combined', 'enroute', 'feudal', 'feudal_narrator', 'delve'];
+const SCRIPTED_DRY_SUITES = ['progression-mechanical'];
 const needsLive = !args['dry-run'] && selected.some(entry => LIVE_SUITES.includes(entry.suite));
 const endpoint = needsLive ? await discoverEndpoint() : null;
 const results = [];
 for (const entry of selected) {
-    if (args['dry-run'] && !LIVE_SUITES.includes(entry.suite)) {
+    if (args['dry-run'] && !LIVE_SUITES.includes(entry.suite) && !SCRIPTED_DRY_SUITES.includes(entry.suite)) {
         const fx = createFixture({ barricaded: true });
         try {
             const preview = buildDryRunPrompt(fx, fx.strongholdId);

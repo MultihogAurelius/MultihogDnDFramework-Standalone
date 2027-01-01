@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
 import { MAP_EVOLUTION_CURVEBALL_DEFAULTS } from '../public/scripts/extensions/multihog/map-evolution-curveballs.js';
 import { WORLD_REPORT_METADATA_KEY } from '../public/scripts/extensions/multihog/world-progression-lib.js';
 import { parseMapArchitectResponse } from '../public/scripts/extensions/multihog/map-architect-parser.js';
@@ -56,7 +57,7 @@ function queueSimulation(fx, siteId, mutationId, { worldReport = false, advanceM
     return fx.chats.queueEvolutionTask({
         chatId: fx.chat.chatId, expectedRevision: fx.chat.revision, loadToken: fx.chat.loadToken,
         profileId: fx.profile.id, expectedProfileRevision: fx.profile.revision, mutationId,
-        options: { siteIds: [siteId], advanceMinutes, lookback: 0,
+        options: { siteIds: Array.isArray(siteId) ? siteId : [siteId], advanceMinutes, lookback: 0,
             simulation: { worldReport, curveballs: CURVEBALLS, trackerRevision } },
     });
 }
@@ -165,15 +166,19 @@ function sumMetric(entries, key) {
     return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
 }
 
-function callMetrics(trace, stage, purpose) {
-    const entries = trace.filter(entry => entry.stage === stage && entry.purpose === purpose);
+function metricsForEntries(entries) {
     const finalJsonCalls = entries.filter(entry => !(Array.isArray(entry.toolCalls) && entry.toolCalls.length));
     const firstRetry = entries.find(entry => entry.wasCorrectionRetry);
+    const correctionRounds = entries.filter(entry => entry.wasCorrectionRetry).length;
+    const toolCallRounds = entries.filter(entry => Array.isArray(entry.toolCalls) && entry.toolCalls.length).length;
     return {
         rounds: entries.length,
         attempts: finalJsonCalls.length,
-        toolCallRounds: entries.length - finalJsonCalls.length,
+        finalJsonResponses: finalJsonCalls.length,
+        correctionRounds,
+        toolCallRounds,
         firstShot: finalJsonCalls.length === 1 && !firstRetry,
+        cleanFirstPass: finalJsonCalls.length === 1 && !firstRetry && toolCallRounds === 0,
         attempt1Rejection: firstRetry?.correctionExcerpt || '',
         latencyMs: sumMetric(entries, 'latencyMs'),
         promptTokens: sumMetric(entries, 'promptTokens'),
@@ -183,36 +188,59 @@ function callMetrics(trace, stage, purpose) {
     };
 }
 
+function callMetrics(trace, stage, purpose) {
+    return metricsForEntries(trace.filter(entry => entry.stage === stage && entry.purpose === purpose));
+}
+
 function jobMetrics(run, kind) {
-    const job = run?.jobs?.find(row => row.kind === kind || (kind === 'world-progression'
-        && row.kind === 'world-progression-recheck'));
+    const jobs = Array.isArray(run?.jobs) ? run.jobs : [];
+    const job = kind === 'world-progression'
+        ? jobs.find(row => row.kind === 'world-progression' && Number(row.attempts) > 0)
+            || jobs.find(row => row.kind === 'world-progression')
+            || jobs.find(row => row.kind === 'world-progression-recheck' && Number(row.attempts) > 0)
+            || jobs.find(row => row.kind === 'world-progression-recheck')
+        : jobs.find(row => row.kind === kind);
     return {
-        id: job?.id || null, status: job?.status || 'missing', attempts: job?.attempts ?? null,
+        id: job?.id || null, kind: job?.kind || null, status: job?.status || 'missing', attempts: job?.attempts ?? null,
         error: job?.error || null, output: job?.output || null,
     };
 }
 
-function finalTransaction(trace, stage) {
-    const entry = trace.filter(row => row.stage === stage && row.purpose === 'map-evolution'
-        && String(row.content || '').trim() && !(row.toolCalls || []).length).at(-1);
+function transactionForEntries(entries) {
+    const entry = entries.filter(row => String(row.content || '').trim() && !(row.toolCalls || []).length).at(-1);
     if (!entry) return {};
     return parseMapArchitectResponse(entry.content).value || {};
 }
 
+function parserTelemetryForEntries(entries) {
+    const entry = entries.filter(row => String(row.content || '').trim() && !(row.toolCalls || []).length).at(-1);
+    if (!entry) return { strictJsonValid: null, productionParseable: false,
+        parserWarning: 'MISSING_TERMINAL_CONTENT', terminalCallId: null, terminalContentSha256: null };
+    let strictJsonValid = true;
+    try { JSON.parse(entry.content); } catch { strictJsonValid = false; }
+    const parsed = parseMapArchitectResponse(entry.content);
+    return { strictJsonValid, productionParseable: Boolean(parsed.value),
+        parserWarning: !parsed.value ? 'PRODUCTION_PARSE_FAILED'
+            : !strictJsonValid ? 'STRICT_JSON_FAILED_PRODUCTION_PREFIX_PARSE_SUCCEEDED' : null,
+        terminalCallId: entry.callId || null, terminalContentSha256: hashText(entry.content) };
+}
+
 function evolutionTelemetry({ fx, siteId, stage, run, trace, prompts, beforeMap }) {
     const job = jobMetrics(run, 'map-evolution');
-    const metrics = callMetrics(trace, stage, 'map-evolution');
+    const entries = trace.filter(entry => entry.stage === stage && entry.purpose === 'map-evolution');
+    const metrics = metricsForEntries(entries);
     const request = prompts.find(row => row.stage === stage && row.purpose === 'map-evolution'
         && String(row.messages?.[1]?.content || '').includes('## WORLD REPORT PRESSURES'));
-    const transaction = finalTransaction(trace, stage);
+    const transaction = transactionForEntries(entries);
     const operations = Array.isArray(transaction.operations) ? transaction.operations : [];
     const afterMap = fx.lore.getMap(siteId).document;
     const memory = fx.state.getComponent('campaign', fx.chat.chatId, 'map').value;
     const operationCounts = {};
     for (const operation of operations) operationCounts[operation.op] = (operationCounts[operation.op] || 0) + 1;
     return {
-        stage, job, ...metrics,
+        stage, job, ...metrics, ...parserTelemetryForEntries(entries),
         firstShot: metrics.firstShot && job.status === 'succeeded' && job.attempts === 1,
+        cleanFirstPass: metrics.cleanFirstPass && job.status === 'succeeded' && job.attempts === 1,
         deliveredReportIds: reportIds(request),
         reportExcerptChars: reportExcerptChars(request),
         selfReportedOutcomes: Array.isArray(transaction.report_outcomes) ? transaction.report_outcomes : [],
@@ -232,15 +260,32 @@ function evolutionTelemetry({ fx, siteId, stage, run, trace, prompts, beforeMap 
     };
 }
 
-function worldTelemetry({ fx, stage, run, trace }) {
+function worldTelemetry({ fx, stage, run, trace }, { strict = false } = {}) {
     const job = jobMetrics(run, 'world-progression');
     const metrics = callMetrics(trace, stage, 'world-progression');
-    const report = reports(fx).at(-1) || null;
+    const created = Array.isArray(job.output?.created) ? job.output.created : [];
+    const createdReport = created.find(row => row?.book && Number.isInteger(row.uid)) || null;
+    const createdReportId = createdReport ? `${createdReport.book}::${createdReport.uid}` : null;
+    const persisted = job.status === 'succeeded' ? reports(fx) : [];
+    const matches = createdReportId ? persisted.filter(report => report.reportId === createdReportId) : [];
+    const joined = matches.length === 1 ? matches[0] : null;
+    const report = joined || (!strict && job.status === 'succeeded' ? persisted.at(-1) || null : null);
+    const periodLabel = job.output?.periodLabel || report?.periodLabel || null;
+    const joinValid = job.status !== 'succeeded' ? null : Boolean(joined
+        && (strict ? Boolean(periodLabel && joined.periodLabel === periodLabel)
+            : !periodLabel || !joined.periodLabel || joined.periodLabel === periodLabel));
+    const joinError = job.status !== 'succeeded' ? null : joinValid ? null
+        : createdReportId ? `No unique persisted report matched ${createdReportId} at ${periodLabel}.`
+            : 'World Progression output did not identify a created report.';
     return {
         stage, job, ...metrics,
         firstShot: metrics.firstShot && job.status === 'succeeded' && job.attempts === 1,
         reportId: report?.reportId || null,
-        periodLabel: job.output?.periodLabel || report?.periodLabel || null,
+        reportEntryId: joined ? createdReport?.id || null : null,
+        reportContentSha256: report ? hashText(report.content) : null,
+        reportJoinValid: joinValid,
+        reportJoinError: joinError,
+        periodLabel,
         selectedLocations: job.output?.selectedLocations || report?.selectedLocations || [],
         reportContent: report?.content || '',
     };
@@ -259,6 +304,9 @@ function effectArmSummary(arm) {
         stage: arm.stage, jobStatus: arm.job.status, jobAttempts: arm.job.attempts,
         rounds: arm.rounds, attempts: arm.attempts, toolCallRounds: arm.toolCallRounds,
         firstShot: arm.firstShot, attempt1Rejection: arm.attempt1Rejection,
+        strictJsonValid: arm.strictJsonValid, productionParseable: arm.productionParseable,
+        parserWarning: arm.parserWarning, terminalCallId: arm.terminalCallId,
+        terminalContentSha256: arm.terminalContentSha256,
         latencyMs: arm.latencyMs, promptTokens: arm.promptTokens, completionTokens: arm.completionTokens,
         deliveredReportIds: arm.deliveredReportIds, reportExcerptChars: arm.reportExcerptChars,
         selfReportedOutcomes: arm.selfReportedOutcomes, operationCounts: arm.operationCounts,
@@ -279,16 +327,29 @@ function effectArmSummary(arm) {
 }
 
 function makeProvider({ args, endpoint, trace, prompts, stageRef, makeLiveProvider,
-    extractCorrectionExcerpt, scripted }) {
-    const live = endpoint && !args['dry-run'] ? makeLiveProvider(endpoint, trace, stageRef) : null;
+    extractCorrectionExcerpt, scripted, stageForRequest = null }) {
+    let callSequence = 0;
     return async function* (request) {
-        const stage = stageRef.current;
-        prompts.push({ stage, purpose: request.purpose, messages: request.messages, tools: request.tools || [] });
-        if (live) {
+        const stage = stageForRequest ? stageForRequest(request, stageRef.current) : stageRef.current;
+        const callId = `${stage}:call-${++callSequence}`;
+        const requestMeta = { callId, runId: request.runId || null, jobId: request.jobId || null };
+        prompts.push({ ...requestMeta, stage, purpose: request.purpose,
+            messages: request.messages, tools: request.tools || [] });
+        if (endpoint && !args['dry-run']) {
+            const live = makeLiveProvider(endpoint, trace, { current: stage });
+            const traceStart = trace.length;
             let completed = false;
-            for await (const event of live(request)) {
-                if (event.type === 'done') completed = true;
-                yield event;
+            try {
+                for await (const event of live(request)) {
+                    if (event.type === 'done') completed = true;
+                    yield event;
+                }
+            } finally {
+                // The shared live provider predates pass telemetry. Annotate its
+                // entries here so every progression call retains an exact join key.
+                for (let index = traceStart; index < trace.length; index++) {
+                    Object.assign(trace[index], requestMeta);
+                }
             }
             if (!completed) yield { type: 'done', finishReason: 'stop' };
             return;
@@ -300,7 +361,7 @@ function makeProvider({ args, endpoint, trace, prompts, stageRef, makeLiveProvid
         const userText = String(request.messages?.[1]?.content || '');
         const wasCorrectionRetry = /CORRECTION PASS/i.test(userText);
         trace.push({
-            stage, purpose: request.purpose,
+            ...requestMeta, stage, purpose: request.purpose,
             attemptIndex: trace.filter(entry => entry.stage === stage && entry.purpose === request.purpose).length + 1,
             latencyMs: 0, promptTokens: null, completionTokens: null, reasoningChars: 0, reasoning: '',
             content, toolCalls, wasCorrectionRetry,
@@ -315,23 +376,65 @@ function makeProvider({ args, endpoint, trace, prompts, stageRef, makeLiveProvid
     };
 }
 
-async function executeRun(fx, queued, provider, { args, trace, stage }) {
+function inStage(row, stage) {
+    return row.stage === stage || String(row.stage || '').startsWith(`${stage}:`);
+}
+
+function correctionRowsForEntries(entries) {
+    const rows = [];
+    let segmentStart = 0;
+    for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index];
+        if (!entry.wasCorrectionRetry) continue;
+        const prior = entries.slice(segmentStart, index);
+        const rejected = prior.filter(row => String(row.content || '').trim()
+            && !(row.toolCalls || []).length).at(-1);
+        rows.push({ callId: entry.callId || null, stage: entry.stage,
+            correctionExcerpt: entry.correctionExcerpt || '', rejectedOutput: rejected?.content || '',
+            rejectedToolCalls: prior.flatMap(row => row.toolCalls || []) });
+        segmentStart = index;
+    }
+    return rows;
+}
+
+async function executeRun(fx, queued, provider, { args, trace, stage, prompts = [] }) {
     const retries = Number(args.retries);
     if (!Number.isSafeInteger(retries) || retries < 0) throw new Error('Expected nonnegative --retries.');
     const rejections = [];
     let run;
     for (let retry = 0; ; retry++) {
-        await fx.runWith(provider);
+        const traceStart = trace.length, promptStart = prompts.length;
+        try {
+            await fx.runWith(provider);
+        } finally {
+            for (let index = traceStart; index < trace.length; index++) trace[index].durableAttempt = retry + 1;
+            for (let index = promptStart; index < prompts.length; index++) prompts[index].durableAttempt = retry + 1;
+        }
         run = fx.state.getGenerationRun(queued.runId);
         for (const job of run.jobs) {
             if (!['waiting_retry', 'failed'].includes(job.status)) continue;
             const key = `${job.id}:${job.attempts}`;
             if (rejections.some(row => row.key === key)) continue;
             const purpose = job.kind === 'world-progression-recheck' ? 'world-progression' : job.kind;
-            const rejected = trace.filter(row => row.stage === stage && row.purpose === purpose).at(-1);
-            const row = { key, kind: job.kind, attempts: job.attempts, status: job.status,
-                error: job.error, rejectedOutput: rejected?.content || '',
-                rejectedToolCalls: rejected?.toolCalls || [] };
+            const jobCalls = trace.filter(row => row.jobId === job.id && row.purpose === purpose);
+            const stageCalls = trace.filter(row => inStage(row, stage) && row.purpose === purpose);
+            const hasAttemptMetadata = [...jobCalls, ...stageCalls].some(row => row.durableAttempt != null);
+            const eligibleJobCalls = hasAttemptMetadata
+                ? jobCalls.filter(row => row.durableAttempt === job.attempts) : jobCalls;
+            const eligibleStageCalls = hasAttemptMetadata
+                ? stageCalls.filter(row => row.durableAttempt === job.attempts) : stageCalls;
+            const rejected = eligibleJobCalls.at(-1) || eligibleStageCalls.at(-1);
+            const attribution = eligibleJobCalls.length
+                ? (hasAttemptMetadata ? 'exact-job-attempt-terminal-call' : 'exact-job-terminal-call')
+                : eligibleStageCalls.length
+                    ? (hasAttemptMetadata ? 'exact-stage-attempt-fallback' : 'legacy-stage-fallback')
+                    : 'unattributed';
+            const row = { key, kind: job.kind, jobId: job.id, runId: job.runId || null,
+                attempts: job.attempts, durableAttempt: rejected?.durableAttempt || job.attempts,
+                status: job.status, error: job.error,
+                rejectedCallId: rejected?.callId || null, rejectedStage: rejected?.stage || null,
+                attribution,
+                rejectedOutput: rejected?.content || '', rejectedToolCalls: rejected?.toolCalls || [] };
             rejections.push(row);
             console.log(JSON.stringify({ stage, durableRejection: row }));
         }
@@ -339,15 +442,30 @@ async function executeRun(fx, queued, provider, { args, trace, stage }) {
         if (!waiting || retry >= retries) break;
         await wait(Math.max(0, Number(waiting.nextAttemptAt || 0) - Date.now()));
     }
-    const correction = trace.find(row => row.stage === stage && row.wasCorrectionRetry);
-    if (correction) {
-        const correctionIndex = trace.indexOf(correction);
-        const firstRound = trace.slice(0, correctionIndex).filter(row => row.stage === stage
-            && row.purpose === correction.purpose);
-        const rejected = firstRound.find(row => !(row.toolCalls || []).length);
-        console.log(JSON.stringify({ stage, attempt1Rejection: correction.correctionExcerpt,
-            rejectedOutput: rejected?.content || '',
-            rejectedToolCalls: firstRound.flatMap(row => row.toolCalls || []) }));
+    const corrections = trace.filter(row => inStage(row, stage) && row.wasCorrectionRetry);
+    if (prompts.length && corrections.length) {
+        const jobKeys = new Set(corrections.map(row => `${row.runId || ''}:${row.jobId || ''}`));
+        for (const key of jobKeys) {
+            const [runId, jobId] = key.split(':');
+            const { groups } = passGroupsForJob(prompts, trace, runId, jobId);
+            for (const group of groups) {
+                for (const row of correctionRowsForEntries(group.trace)) {
+                    console.log(JSON.stringify({ stage: row.stage, callId: row.callId,
+                        attempt1Rejection: row.correctionExcerpt, correctionExcerpt: row.correctionExcerpt,
+                        rejectedOutput: row.rejectedOutput, rejectedToolCalls: row.rejectedToolCalls }));
+                }
+            }
+        }
+    } else {
+        const stages = new Set(corrections.map(row => row.stage));
+        for (const correctionStage of stages) {
+            const entries = trace.filter(row => row.stage === correctionStage && row.purpose === 'map-evolution');
+            for (const row of correctionRowsForEntries(entries)) {
+                console.log(JSON.stringify({ stage: row.stage, callId: row.callId,
+                    attempt1Rejection: row.correctionExcerpt, correctionExcerpt: row.correctionExcerpt,
+                    rejectedOutput: row.rejectedOutput, rejectedToolCalls: row.rejectedToolCalls }));
+            }
+        }
     }
     return { run, rejections };
 }
@@ -400,12 +518,18 @@ async function runAutomatic({ args, createFixture, makeLiveProvider, extractCorr
     try {
         const queued = queueAutomaticTurn(fx, 'automatic-turn', GenerationCoordinator);
         const beforeMap = structuredClone(fx.lore.getMap(fx.strongholdId).document);
-        const { run, rejections } = await executeRun(fx, queued, provider, { args, trace, stage: stageRef.current });
+        const { run, rejections } = await executeRun(fx, queued, provider,
+            { args, trace, stage: stageRef.current, prompts });
         const evolution = evolutionTelemetry({ fx, siteId: fx.strongholdId, stage: stageRef.current,
             run, trace, prompts, beforeMap });
-        const world = worldTelemetry({ fx, stage: stageRef.current, run, trace });
+        const world = worldTelemetry({ fx, stage: stageRef.current, run, trace }, { strict: true });
         const order = trace.filter(entry => entry.stage === stageRef.current).map(entry => entry.purpose);
         assert(run.status === 'finalized', `Automatic turn did not finalize: ${JSON.stringify(run.jobs)}`);
+        assert(world.job.kind === 'world-progression' && world.job.status === 'succeeded'
+            && Number(world.job.attempts) >= 1 && world.job.output?.ok === true,
+        `Automatic World Progression job did not commit: ${JSON.stringify(world.job)}`);
+        assert(world.reportId && world.reportJoinValid === true,
+            `Automatic World Progression report identity was not joined: ${JSON.stringify(world)}`);
         assert(order.indexOf('world-progression') >= 0 && order.indexOf('map-evolution') > order.indexOf('world-progression'),
             `Automatic coordinator order was ${order}.`);
         assert(JSON.stringify(evolution.deliveredReportIds) === JSON.stringify([world.reportId]),
@@ -417,6 +541,8 @@ async function runAutomatic({ args, createFixture, makeLiveProvider, extractCorr
             order, world, evolution: compactEvolution(evolution), rejections, trace, prompts,
             consoleSummary: { name: 'progression_automatic', passed: true, order,
                 delivered: evolution.deliveredReportIds, generated: world.reportId,
+                worldJob: { kind: world.job.kind, status: world.job.status, attempts: world.job.attempts },
+                reportJoinValid: world.reportJoinValid,
                 outcome: evolution.reportApplications[world.reportId],
                 mapChanged: evolution.mapDiff.documentChanged } };
     } finally {
@@ -540,6 +666,57 @@ async function runNoopRetention({ args, createFixture, makeLiveProvider, extract
     }
 }
 
+async function runNoopMaterialized({ args, createFixture, makeLiveProvider, extractCorrectionExcerpt, assert }) {
+    const fx = createFixture({ observer: true });
+    const trace = [], prompts = [], stageRef = { current: '' };
+    configureFixture(fx, 'noop-materialized');
+    const provider = makeProvider({ args, endpoint: null, trace, prompts, stageRef, makeLiveProvider,
+        extractCorrectionExcerpt, scripted: (request, stage) => {
+            if (request.purpose === 'world-progression') return reportText(1);
+            if (request.purpose === 'map-evolution' && stage === 'materialized-noop-t2') {
+                return JSON.stringify({ noop: true, report_outcomes: reportIds(request).map(reportId => ({
+                    report_id: reportId, status: 'materialized' })) });
+            }
+            if (request.purpose === 'map-evolution') return noopTransaction(request, false);
+            if (request.purpose === 'lorebook-agent') return noopReview();
+            throw new Error(`Unexpected materialized-noop request ${request.purpose}`);
+        } });
+    try {
+        stageRef.current = 'materialized-noop-t1';
+        const firstQueue = queueSimulation(fx, fx.strongholdId, 'materialized-noop-t1', { worldReport: true });
+        const first = await executeRun(fx, firstQueue, provider,
+            { args, trace, stage: stageRef.current, prompts });
+        const world = worldTelemetry({ fx, stage: stageRef.current, run: first.run, trace }, { strict: true });
+        const reportId = world.reportId;
+        assert(first.run.status === 'finalized' && reportId && world.reportJoinValid === true,
+            'The negative case did not create a joined World Report.');
+        const beforeMap = structuredClone(fx.lore.getMap(fx.strongholdId).document);
+        stageRef.current = 'materialized-noop-t2';
+        const secondQueue = queueSimulation(fx, fx.strongholdId, 'materialized-noop-t2', { worldReport: false });
+        const second = await executeRun(fx, secondQueue, provider,
+            { args, trace, stage: stageRef.current, prompts });
+        const evolution = evolutionTelemetry({ fx, siteId: fx.strongholdId, stage: stageRef.current,
+            run: second.run, trace, prompts, beforeMap });
+        assert(second.run.status === 'finalized', 'The materialized noop run did not finalize.');
+        assert(JSON.stringify(evolution.deliveredReportIds) === JSON.stringify([reportId]),
+            'The materialized noop did not receive the retained report.');
+        assert(evolution.reportApplications[reportId]?.status === 'materialized',
+            'The materialized noop did not receive its model-supplied stamp.');
+        assert(evolution.pendingReportIds.length === 0, 'The materialized noop left the report pending.');
+        assert(!evolution.mapDiff.documentChanged, 'The materialized noop changed the map.');
+        return { name: 'progression_noop_materialized', suite: 'progression-mechanical', passed: true,
+            reportId, world, evolution: compactEvolution(evolution), rejections: second.rejections,
+            trace, prompts, noopMaterializedStampWithoutMapChange: true,
+            consoleSummary: { name: 'progression_noop_materialized', passed: true, reportId,
+                delivered: evolution.deliveredReportIds,
+                stamp: evolution.reportApplications[reportId],
+                mapChanged: evolution.mapDiff.documentChanged,
+                meaning: 'A materialized stamp is not independent proof of map realization.' } };
+    } finally {
+        fx.cleanup();
+    }
+}
+
 async function runRestraint({ args, createFixture, makeLiveProvider, extractCorrectionExcerpt, assert }) {
     const fx = createFixture({ observer: true });
     const trace = [], prompts = [], stages = [], stageRef = { current: '' }, attempts = {};
@@ -607,6 +784,7 @@ function effectAggregate(runs) {
     return {
         pairs: runs.length,
         isolatedPromptPairs: runs.filter(row => row.comparison.normalizedUserPromptsEqual
+            && row.comparison.normalizedCompleteRequestsEqual && row.comparison.initialToolsEqual
             && row.comparison.systemPromptsEqual).length,
         treatmentDeliveryRate: rate(treatments, row => row.deliveredReportIds.length === 1),
         controlLeakageRate: rate(controls, row => row.deliveredReportIds.length > 0),
@@ -621,7 +799,19 @@ function effectAggregate(runs) {
             control: rate(controls, row => row.selfReportedOutcomes.some(outcome => outcome.status === 'materialized')),
             treatment: rate(treatments, row => row.selfReportedOutcomes.some(outcome => outcome.status === 'materialized')),
         },
+        selfReportedMaterializedRate: {
+            control: rate(controls, row => row.selfReportedOutcomes.some(outcome => outcome.status === 'materialized')),
+            treatment: rate(treatments, row => row.selfReportedOutcomes.some(outcome => outcome.status === 'materialized')),
+        },
+        committedMaterializedStampRate: {
+            control: rate(controls, row => Object.values(row.reportApplications || {})
+                .some(stamp => stamp?.status === 'materialized')),
+            treatment: rate(treatments, row => Object.values(row.reportApplications || {})
+                .some(stamp => stamp?.status === 'materialized')),
+        },
+        materializedStampRateDefinition: 'Legacy materializedStampRate is model-self-reported; committedMaterializedStampRate reads application stamps. Neither proves causation or a map diff.',
         differentFinalMaps: runs.filter(row => !row.comparison.finalMapsEqual).length,
+        identityInsensitiveDifferentFinalMaps: runs.filter(row => !row.comparison.identityInsensitiveFinalMapsEqual).length,
         promptTokens: { control: sumNullable(controls, 'promptTokens'), treatment: sumNullable(treatments, 'promptTokens') },
         completionTokens: { control: sumNullable(controls, 'completionTokens'), treatment: sumNullable(treatments, 'completionTokens') },
         note: 'Delivery and committed differences are telemetry, not proof that a report caused a particular operation. Review operation causes and raw outputs.',
@@ -662,7 +852,7 @@ async function runEffect({ args, createFixture, makeLiveProvider, extractCorrect
                     const queued = queueWorld(fx, worldStage, { instruction:
                         'The goblin raiders face a food shortage and argue over whether to raid the Millbrook Village granary.' });
                     const executed = await executeRun(fx, queued, provider, { args, trace, stage: worldStage });
-                    world = worldTelemetry({ fx, stage: worldStage, run: executed.run, trace });
+                    world = worldTelemetry({ fx, stage: worldStage, run: executed.run, trace }, { strict: true });
                     worldRejections = executed.rejections;
                     assert(executed.run.status === 'finalized' && world.job.status === 'succeeded',
                         `${worldStage} failed: ${JSON.stringify(world.job)}`);
@@ -685,13 +875,19 @@ async function runEffect({ args, createFixture, makeLiveProvider, extractCorrect
         }
         const controlRequest = arms.control.initialRequest, treatmentRequest = arms.treatment.initialRequest;
         const normalizedControl = normalizedPrompt(controlRequest), normalizedTreatment = normalizedPrompt(treatmentRequest);
+        const normalizedBody = request => JSON.stringify({ messages: (request?.messages || []).map((message, index) =>
+            index === 1 ? { ...message, content: normalizedPrompt(request) } : message), tools: request?.tools || [] });
         const comparison = {
             systemPromptsEqual: String(controlRequest?.messages?.[0]?.content || '')
                 === String(treatmentRequest?.messages?.[0]?.content || ''),
             normalizedUserPromptsEqual: normalizedControl === normalizedTreatment,
+            normalizedCompleteRequestsEqual: normalizedBody(controlRequest) === normalizedBody(treatmentRequest),
+            initialToolsEqual: JSON.stringify(controlRequest?.tools || []) === JSON.stringify(treatmentRequest?.tools || []),
             promptDifference: normalizedControl === normalizedTreatment ? null
                 : firstDifference(normalizedControl, normalizedTreatment),
             finalMapsEqual: JSON.stringify(arms.control.finalMap) === JSON.stringify(arms.treatment.finalMap),
+            identityInsensitiveFinalMapsEqual: JSON.stringify(canonicalMapDocument(arms.control.finalMap))
+                === JSON.stringify(canonicalMapDocument(arms.treatment.finalMap)),
             controlReportIds: arms.control.deliveredReportIds,
             treatmentReportIds: arms.treatment.deliveredReportIds,
         };
@@ -700,7 +896,9 @@ async function runEffect({ args, createFixture, makeLiveProvider, extractCorrect
         comparison.allJobsSucceeded = allJobsSucceeded;
         const pairPassed = allJobsSucceeded
             && arms.control.deliveredReportIds.length === 0 && arms.treatment.deliveredReportIds.length === 1
-            && comparison.systemPromptsEqual && comparison.normalizedUserPromptsEqual;
+            && comparison.systemPromptsEqual && comparison.normalizedUserPromptsEqual
+            && comparison.normalizedCompleteRequestsEqual && comparison.initialToolsEqual
+            && arms.treatment.world?.reportJoinValid === true;
         runs.push({ run: runIndex + 1, order, passed: pairPassed, comparison,
             control: arms.control, treatment: arms.treatment });
     }
@@ -714,12 +912,710 @@ async function runEffect({ args, createFixture, makeLiveProvider, extractCorrect
                 control: effectArmSummary(row.control), treatment: effectArmSummary(row.treatment) })) } };
 }
 
+function hashText(value) {
+    return createHash('sha256').update(String(value ?? '')).digest('hex');
+}
+
+function hashJson(value) {
+    return hashText(JSON.stringify(value));
+}
+
+function canonicalMapDocument(document) {
+    const counts = new Map();
+    const visit = (value, parent = null) => {
+        if (Array.isArray(value)) return value.map(item => visit(item, parent));
+        if (!value || typeof value !== 'object') return value;
+        const output = {};
+        const identityBase = String(value.asset_id || value.id || value.name
+            || parent?.asset_id || parent?.id || parent?.name || 'entity');
+        const stableBase = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(identityBase) ? 'entity' : identityBase;
+        for (const key of Object.keys(value).sort()) {
+            if (['entity_id', 'entityId'].includes(key) && typeof value[key] === 'string') {
+                const index = counts.get(stableBase) || 0;
+                counts.set(stableBase, index + 1);
+                output[key] = `<identity-insensitive:${stableBase}:${index}>`;
+            } else {
+                output[key] = visit(value[key], value);
+            }
+        }
+        return output;
+    };
+    return visit(document);
+}
+
+function mapHashes(fx, siteIds) {
+    return Object.fromEntries(siteIds.map(siteId => [siteId, hashJson(fx.lore.getMap(siteId).document)]));
+}
+
+function identityInsensitiveMapHashes(fx, siteIds) {
+    return Object.fromEntries(siteIds.map(siteId => [siteId,
+        hashJson(canonicalMapDocument(fx.lore.getMap(siteId).document))]));
+}
+
+function baselineSnapshot(fx, siteIds) {
+    return {
+        maps: Object.fromEntries(siteIds.map(siteId => {
+            const document = fx.lore.getMap(siteId).document;
+            return [siteId, { sha256: hashJson(document),
+                identityInsensitiveSha256: hashJson(canonicalMapDocument(document)), document }];
+        })),
+        trackerMemo: fx.state.getComponent('campaign', fx.chat.chatId, 'tracker').value.currentMemo,
+        mapComponent: structuredClone(fx.state.getComponent('campaign', fx.chat.chatId, 'map')),
+        schedulerComponent: structuredClone(fx.state.getComponent('campaign', fx.chat.chatId, 'scheduler')),
+    };
+}
+
+function requestSiteRoot(request) {
+    const text = String(request?.messages?.[1]?.content || '');
+    return (text.match(/Exact site root: ([^\n]+)/)?.[1]
+        || text.match(/Requested site: ([^\n]+)/)?.[1] || '').trim();
+}
+
+function siteRootLeaf(root) {
+    return String(root || '').split(' :: ').pop().trim();
+}
+
+function siteRootResolver(fx) {
+    const roots = new Map(), leaves = new Map();
+    const add = (map, key, id) => {
+        const normalized = String(key || '').trim();
+        if (!normalized) return;
+        if (map.has(normalized) && map.get(normalized) !== id) map.set(normalized, null);
+        else map.set(normalized, id);
+    };
+    for (const site of fx.lore.listMaps({ scopeId: fx.chat.chatId })) {
+        for (const alias of [site.document?.site, site.label, site.siteRoot]) add(roots, alias, site.entryId);
+        add(leaves, siteRootLeaf(site.document?.site || site.label || site.siteRoot), site.entryId);
+    }
+    return root => {
+        const normalized = String(root || '').trim();
+        if (roots.has(normalized) && roots.get(normalized)) return roots.get(normalized);
+        const leaf = siteRootLeaf(normalized);
+        return leaves.has(leaf) && leaves.get(leaf) ? leaves.get(leaf) : null;
+    };
+}
+
+function siteStageFor(fx) {
+    const resolve = siteRootResolver(fx);
+    return (request, base) => {
+        if (request.purpose !== 'map-evolution') return base;
+        const root = requestSiteRoot(request);
+        if (!root) return base;
+        const siteId = resolve(root);
+        return siteId ? `${base}:${siteId}` : `${base}:unknown-site`;
+    };
+}
+
+function requestUserText(request) {
+    return String(request?.messages?.[1]?.content || '');
+}
+
+function isEnrouteRequest(request) {
+    const text = requestUserText(request);
+    return text.startsWith('MID-TRANSIT ENCOUNTER') || text.includes('previous en-route encounter');
+}
+
+/** Segment sequential provider calls into the executor's actual site passes. */
+function passGroupsForJob(prompts, trace, runId, jobId, { durableAttempt = null } = {}) {
+    const calls = prompts.filter(row => row.purpose === 'map-evolution'
+        && row.runId === runId && row.jobId === jobId
+        && (durableAttempt === null || Number(row.durableAttempt || 1) === durableAttempt));
+    const traceByCall = new Map(trace.filter(row => row.callId).map(row => [row.callId, row]));
+    const groups = [], enroute = [];
+    let current = null;
+    for (const prompt of calls) {
+        if (isEnrouteRequest(prompt)) {
+            enroute.push(prompt);
+            continue;
+        }
+        const root = requestSiteRoot(prompt);
+        if (!root) continue;
+        const text = requestUserText(prompt).trim();
+        const correction = /^CORRECTION PASS\b/i.test(text);
+        const toolExchange = (prompt.messages?.length || 0) > 2;
+        const startsPass = !correction && !toolExchange;
+        const attempt = Number(prompt.durableAttempt || 1);
+        const attemptChanged = current && current.durableAttempt !== attempt;
+        if (startsPass || !current || attemptChanged) {
+            current = { root, prompts: [], callIds: [], trace: [], startedWithCorrection: correction,
+                durableAttempt: attempt };
+            groups.push(current);
+        }
+        current.prompts.push(prompt);
+        current.callIds.push(prompt.callId);
+    }
+    for (const group of groups) {
+        group.trace = group.callIds.map(callId => traceByCall.get(callId)).filter(Boolean);
+    }
+    return { groups, enroute };
+}
+
+function soakPass({ group, result, job, resolve, passIndex, stage }) {
+    const initialRequest = group.prompts[0];
+    const entries = group.trace;
+    const metrics = metricsForEntries(entries);
+    const transaction = transactionForEntries(entries);
+    const operations = Array.isArray(transaction.operations) ? transaction.operations : [];
+    const operationCounts = {};
+    for (const operation of operations) operationCounts[operation.op] = (operationCounts[operation.op] || 0) + 1;
+    const resolvedSiteId = resolve(group.root);
+    const siteId = result?.entryId || resolvedSiteId || null;
+    const rootMatch = Boolean(result && resolvedSiteId && resolvedSiteId === result.entryId);
+    const joinValid = Boolean(result && rootMatch);
+    const accepted = Boolean(result && job.status === 'succeeded');
+    const executorAttempts = Number(result?.attempts);
+    const durableAttempts = Number(job.attempts);
+    const modelOperationId = transaction.operation_id || null;
+    const executorOperationId = result?.operationId || null;
+    const corrections = correctionRowsForEntries(entries);
+    return {
+        passIndex, durableAttempt: group.durableAttempt || 1,
+        siteId, siteRoot: result?.siteRoot || group.root, requestedRoot: group.root, stage,
+        callIds: [...group.callIds], startedWithCorrection: group.startedWithCorrection,
+        job: { id: job.id, kind: job.kind, status: job.status, attempts: job.attempts, error: job.error },
+        executorResult: result ? structuredClone(result) : null,
+        accepted, joinValid, rootMatch, resolvedSiteId,
+        telemetryComplete: entries.length === group.prompts.length,
+        capturedRequests: group.prompts.length, capturedResponses: entries.length,
+        ...metrics, ...parserTelemetryForEntries(entries),
+        firstShot: metrics.firstShot && accepted && durableAttempts === 1 && executorAttempts === 1
+            && Number(group.durableAttempt || 1) === 1,
+        cleanFirstPass: metrics.cleanFirstPass && accepted && durableAttempts === 1 && executorAttempts === 1
+            && Number(group.durableAttempt || 1) === 1,
+        correctionRejections: corrections,
+        deliveredReportIds: reportIds(initialRequest),
+        deliveredReportBlockSha256: hashText(reportBlock(initialRequest)),
+        reportExcerptChars: reportExcerptChars(initialRequest),
+        selfReportedOutcomes: Array.isArray(transaction.report_outcomes) ? transaction.report_outcomes : [],
+        operationCounts,
+        operationCauses: operations.map(operation => ({
+            op: operation.op, assetId: operation.asset_id || null, areaId: operation.area_id || null,
+            actor: operation.actor || null, cause: operation.cause || null,
+            threadStatus: operation.thread_status || null,
+        })),
+        modelOperationId, executorOperationId,
+        operationIdMatch: modelOperationId && executorOperationId ? modelOperationId === executorOperationId : null,
+        initialRequest,
+    };
+}
+
+function soakSiteDay({ fx, site, beforeMap, passes, expectedReportId, world, reportExpected = false }) {
+    const afterMap = fx.lore.getMap(site.entryId).document;
+    const memory = fx.state.getComponent('campaign', fx.chat.chatId, 'map').value;
+    const ownPasses = passes.filter(pass => pass.siteId === site.entryId);
+    ownPasses.forEach((pass, index) => { pass.sitePassIndex = index; });
+    const deliveredReportIds = [...new Set(ownPasses.flatMap(pass => pass.deliveredReportIds))];
+    const deliveryPassIndices = expectedReportId
+        ? ownPasses.filter(pass => pass.deliveredReportIds.includes(expectedReportId)).map(pass => pass.passIndex)
+        : [];
+    const deliveryMatched = reportExpected
+        ? Boolean(expectedReportId && deliveryPassIndices.length)
+        : ownPasses.every(pass => pass.deliveredReportIds.length === 0);
+    return {
+        siteId: site.entryId, siteRoot: site.siteRoot, passCount: ownPasses.length, passes: ownPasses,
+        mapDiffScope: 'day-site-all-executor-passes-and-arrival-processing',
+        mapDiff: mapDiff(beforeMap, afterMap),
+        identityInsensitiveMapDiff: mapDiff(canonicalMapDocument(beforeMap), canonicalMapDocument(afterMap)),
+        finalMap: afterMap,
+        deliveredReportIds, deliveryMatched, deliveryPassIndices,
+        allPassDeliveryMatched: reportExpected
+            ? Boolean(expectedReportId && ownPasses.length > 0
+                && ownPasses.every(pass => pass.deliveredReportIds.includes(expectedReportId)))
+            : deliveryMatched,
+        deliveryEvaluable: Boolean(reportExpected && expectedReportId && ownPasses.length),
+        sameTickDelivery: ownPasses.some(pass => Boolean(world?.reportId
+            && pass.deliveredReportIds.includes(world.reportId))),
+        expectedReportStamp: expectedReportId
+            ? applicationStamps(fx, site.entryId)[expectedReportId] || null : null,
+        reportApplications: applicationStamps(fx, site.entryId),
+        pendingReportIds: pendingReportIds(fx, site.entryId),
+        threads: structuredClone(memory.mapEvolutionThreadsBySite?.[site.entryId] || []),
+        backlog: structuredClone((memory.mapEvolutionBacklogBySite?.[site.entryId] || []).slice(-3)),
+    };
+}
+
+function scriptedSoak(request, stage, scenario = '', scenarioState = {}) {
+    if (request.purpose === 'world-progression') {
+        return reportText(Number(stage.match(/-d(\d+)-/)?.[1] || 0));
+    }
+    if (request.purpose === 'map-evolution') {
+        const root = siteRootLeaf(requestSiteRoot(request));
+        const areaId = { 'Goblin Stronghold': 'stronghold-gate', 'Millbrook Village': 'north-gate',
+            'Chapel Undercroft': 'crypt-entry' }[root];
+        if (!areaId) throw new Error(`Unknown soak site root ${root}.`);
+        const ids = reportIds(request);
+        const day = Number(stage.match(/-d(\d+)-/)?.[1] || 0);
+        const windowLabel = requestUserText(request).match(/## EVOLUTION TIME WINDOW \(AUTHORITATIVE\)[\s\S]*?Current in-world time: ([^\n]+)/)?.[1]?.trim()
+            || 'direct-window';
+        const windowKey = windowLabel.replace(/[^A-Za-z0-9_-]/g, '-');
+        const operationId = `soak-d${day}-${root}-${windowKey}`.replace(/[^A-Za-z0-9_-]/g, '-');
+        const reportOutcomes = ids.length
+            ? { report_outcomes: ids.map(reportId => ({ report_id: reportId, status: 'materialized' })) } : {};
+        if (scenario === 'durable-retry' && day === 1 && root === 'Millbrook Village') {
+            const key = `${stage}:${root}`;
+            const attempt = (scenarioState[key] || 0) + 1;
+            scenarioState[key] = attempt;
+            if (attempt <= 3) return 'not valid json';
+        }
+        if (scenario === 'multipass' && day === 1 && root === 'Goblin Stronghold') {
+            return JSON.stringify({ operation_id: `${operationId}-departures`, operations: [
+                { op: 'DEPART_ASSET', asset_id: 'goblin-raiders', route_id: '00000000-0000-4000-8000-000000000001',
+                    to_site: 'LOC:3', travel_minutes: 60, purpose: 'Scripted first arrival wave.',
+                    cause: 'Scripted first wave for multi-pass telemetry.', evidence: 'EVOLVED', thread_status: 'transformed' },
+                { op: 'DEPART_ASSET', asset_id: 'residents', route_id: '00000000-0000-4000-8000-000000000001',
+                    to_site: 'LOC:3', travel_minutes: 120, purpose: 'Scripted second arrival wave.',
+                    cause: 'Scripted second wave for multi-pass telemetry.', evidence: 'EVOLVED', thread_status: 'transformed' },
+            ], ...reportOutcomes });
+        }
+        const fallbackTransaction = { operation_id: operationId, operations: [{
+            op: 'SET_AREA', area_id: areaId,
+            geometry_append: [`Committed soak telemetry at day ${day}, ${root}, ${windowLabel}.`],
+            evidence: 'EVOLVED', cause: 'Scripted long-horizon telemetry.', thread_status: 'open',
+        }], ...reportOutcomes };
+        if (scenario === 'trailing-outcome' && day === 1 && root === 'Goblin Stronghold' && ids.length) {
+            const firstObject = JSON.stringify({ operation_id: fallbackTransaction.operation_id,
+                operations: fallbackTransaction.operations });
+            return `${firstObject},{"report_outcomes":${JSON.stringify(fallbackTransaction.report_outcomes)}}`;
+        }
+        return JSON.stringify(fallbackTransaction);
+    }
+    if (request.purpose === 'lorebook-agent') return noopReview();
+    throw new Error(`Unexpected soak request ${request.purpose}`);
+}
+
+function aggregateSoak(pairs, daysPerArm) {
+    const sumNullable = (rows, key) => {
+        const values = rows.map(row => row[key]).filter(value => Number.isFinite(value));
+        return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+    };
+    const siteCellsForDay = day => {
+        const ids = day.requestedSiteIds || (day.sites || []).map(site => site.siteId);
+        return ids.map(siteId => (day.sites || []).find(site => site.siteId === siteId) || {
+            siteId, siteRoot: null, passCount: 0, passes: [], deliveredReportIds: [],
+            deliveryMatched: false, allPassDeliveryMatched: false, deliveryPassIndices: [],
+            sameTickDelivery: false, mapDiff: { documentChanged: false },
+            identityInsensitiveMapDiff: { documentChanged: false },
+        });
+    };
+    const arms = {};
+    for (const name of ['control-a', 'control-b', 'treatment']) {
+        const days = pairs.flatMap(pair => pair.arms[name]?.days || []);
+        const siteDays = days.flatMap(siteCellsForDay);
+        const passes = days.flatMap(day => day.passes || siteCellsForDay(day).flatMap(site => site.passes || []));
+        const rejections = [...days.flatMap(day => day.rejections || []),
+            ...pairs.flatMap(pair => pair.arms[name]?.initialRejections || [])];
+        const operationCounts = {}, outcomeStatuses = {}, rejectionCodes = {}, parserWarningCounts = {};
+        for (const pass of passes) {
+            if (pass.parserWarning) parserWarningCounts[pass.parserWarning] = (parserWarningCounts[pass.parserWarning] || 0) + 1;
+            if (!pass.accepted) continue;
+            for (const [op, count] of Object.entries(pass.operationCounts)) {
+                operationCounts[op] = (operationCounts[op] || 0) + count;
+            }
+            for (const outcome of pass.selfReportedOutcomes) {
+                outcomeStatuses[outcome.status] = (outcomeStatuses[outcome.status] || 0) + 1;
+            }
+        }
+        for (const rejection of rejections) {
+            const code = rejection.error?.code || 'UNKNOWN';
+            rejectionCodes[code] = (rejectionCodes[code] || 0) + 1;
+        }
+        const durableRetryJobs = new Set(days.flatMap(day => day.jobStatus || [])
+            .filter(job => Number(job.attempts) > 1).map(job => job.id || `${job.kind}:${job.attempts}`));
+        arms[name] = {
+            daysAttempted: days.length,
+            daysCompleted: days.filter(day => day.contractPassed).length,
+            siteDays: siteDays.length,
+            sitePasses: passes.length,
+            acceptedSitePasses: passes.filter(pass => pass.accepted).length,
+            coverageGaps: siteDays.filter(site => site.passCount === 0).length,
+            passJoinFailures: passes.filter(pass => !pass.joinValid || !pass.telemetryComplete).length,
+            firstShotSitePasses: passes.filter(pass => pass.accepted && pass.firstShot).length,
+            cleanFirstPassSitePasses: passes.filter(pass => pass.accepted && pass.cleanFirstPass).length,
+            correctedSitePasses: passes.filter(pass => pass.correctionRounds > 0).length,
+            toolRoundSitePasses: passes.filter(pass => pass.toolCallRounds > 0).length,
+            durableRetryJobs: durableRetryJobs.size,
+            mapChanges: siteDays.filter(site => site.mapDiff.documentChanged).length,
+            identityInsensitiveMapChanges: siteDays.filter(site => site.identityInsensitiveMapDiff.documentChanged).length,
+            operationCounts, outcomeStatuses, rejectionCodes, parserWarningCounts,
+            promptTokens: sumNullable(passes, 'promptTokens'),
+            completionTokens: sumNullable(passes, 'completionTokens'),
+            latencyMs: sumNullable(passes, 'latencyMs'),
+            tokenSamples: sumNullable(passes, 'tokenSamples'),
+        };
+    }
+    const deliveries = pairs.flatMap(pair => (pair.arms.treatment?.days || []).flatMap(day =>
+        siteCellsForDay(day).map(site => ({
+            pair: pair.pair, day: day.day, stage: day.stage, siteId: site.siteId,
+            expected: day.expectedReportId, delivered: site.deliveredReportIds, passCount: site.passCount,
+            matched: site.deliveryMatched, allPassMatched: site.allPassDeliveryMatched,
+            deliveryPassIndices: site.deliveryPassIndices,
+            sameTick: site.sameTickDelivery,
+            sameTickPasses: site.passes.filter(pass => Boolean(day.world?.reportId
+                && pass.deliveredReportIds.includes(day.world.reportId))).length,
+        }))));
+    const worldRows = pairs.flatMap(pair => [pair.arms.treatment?.initialWorld,
+        ...(pair.arms.treatment?.days || []).map(day => day.world)].filter(row => row?.job));
+    const joinedReports = worldRows.filter(row => row.reportJoinValid === true);
+    const matched = deliveries.filter(row => row.matched).length;
+    const evaluable = deliveries.filter(row => row.expected && row.passCount > 0).length;
+    const firstDivergences = pairs.flatMap(pair => Object.entries(pair.arms).flatMap(([name, arm]) => {
+        const rows = [];
+        if (arm.stopped) rows.push({ pair: pair.pair, arm: name, kind: 'stopped', reason: arm.stopped });
+        for (const day of arm.days || []) {
+            if (!day.contractPassed) rows.push({ pair: pair.pair, arm: name, kind: 'contract', day: day.day,
+                stage: day.stage, runStatus: day.runStatus, jobStatus: day.jobStatus,
+                passJoinPassed: day.passJoinPassed, coveragePassed: day.coveragePassed, error: day.error || null });
+            if (day.deliveryPassed === false) rows.push({ pair: pair.pair, arm: name, kind: 'delivery', day: day.day,
+                stage: day.stage, expectedReportId: day.expectedReportId,
+                sites: siteCellsForDay(day).filter(site => !site.deliveryMatched).map(site => ({
+                    siteId: site.siteId, passCount: site.passCount, delivered: site.deliveredReportIds })) });
+        }
+        return rows;
+    }));
+    return {
+        pairs: pairs.length, daysPerArm, arms,
+        controlNull: pairs.map(pair => ({ pair: pair.pair, ...pair.controlNull })),
+        treatmentDelivery: {
+            expectedDeliveries: deliveries.length,
+            evaluableDeliveries: evaluable,
+            matchedDeliveries: matched,
+            allPassMatchedDeliveries: deliveries.filter(row => row.allPassMatched).length,
+            deliveryRate: deliveries.length ? matched / deliveries.length : null,
+            evaluableDeliveryRate: evaluable ? matched / evaluable : null,
+            missingExpectedReportIds: deliveries.filter(row => !row.expected).length,
+            zeroPassDeliveries: deliveries.filter(row => !row.passCount).length,
+            sameTickDeliveries: deliveries.filter(row => row.sameTick).length,
+            sameTickPassDeliveries: deliveries.reduce((sum, row) => sum + row.sameTickPasses, 0),
+            reportsGenerated: worldRows.filter(row => row.reportId).length,
+            joinedReports: joinedReports.length,
+            reportJoinFailures: worldRows.filter(row => row.job.status === 'succeeded'
+                && row.reportJoinValid !== true).length,
+            uniqueReportContentHashes: new Set(joinedReports.map(report =>
+                report.reportContentSha256 || hashText(report.reportContent))).size,
+        },
+        firstDivergences,
+    };
+}
+
+async function runSoak({ args, createFixture, makeLiveProvider, extractCorrectionExcerpt }, endpoint) {
+    const pairCount = Number(args.runs || 1), daysPerArm = Number(args.days || 5);
+    if (!Number.isSafeInteger(pairCount) || pairCount < 1 || pairCount > 20
+        || !Number.isSafeInteger(daysPerArm) || daysPerArm < 1 || daysPerArm > 365) {
+        throw new Error('Expected --runs 1..20 and --days 1..365 for progression_soak.');
+    }
+    const armNames = ['control-a', 'control-b', 'treatment'];
+    const rotate = offset => armNames.map((_, index) => armNames[(index + offset) % armNames.length]);
+    const pairs = [];
+    for (let pairIndex = 1; pairIndex <= pairCount; pairIndex++) {
+        const states = {};
+        const siteIds = [];
+        const initialize = async name => {
+            const fx = createFixture({ observer: true });
+            configureFixture(fx, `soak-${pairIndex}-${name}`);
+            const ids = [fx.strongholdId, fx.villageId, fx.undercroftId];
+            if (!siteIds.length) siteIds.push(...ids);
+            const trace = [], prompts = [], stageRef = { current: '' };
+            const arm = { fx, trace, prompts, stageRef, baseline: baselineSnapshot(fx, ids),
+                days: [], initialWorld: null, initialPostWorld: null, initialStateDelta: null,
+                initialRejections: [], initialReportMapNeutral: null, stopped: null };
+            const scenarioState = {};
+            arm.provider = makeProvider({ args, endpoint, trace, prompts, stageRef, makeLiveProvider,
+                extractCorrectionExcerpt,
+                scripted: (request, stage) => scriptedSoak(request, stage, args['soak-scenario'] || '', scenarioState),
+                stageForRequest: siteStageFor(fx) });
+            states[name] = arm;
+            if (name !== 'treatment') return;
+            const stage = `pair${pairIndex}-initial-treatment-wp`;
+            stageRef.current = stage;
+            try {
+                const queued = queueWorld(fx, stage, { instruction:
+                    'The goblin raiders face a food shortage and argue over whether to raid the Millbrook Village granary.' });
+                const executed = await executeRun(fx, queued, arm.provider, { args, trace, stage, prompts });
+                arm.initialWorld = worldTelemetry({ fx, stage, run: executed.run, trace }, { strict: true });
+                arm.initialRejections = executed.rejections;
+                const after = mapHashes(fx, ids);
+                arm.initialReportMapNeutral = ids.every(siteId => after[siteId] === arm.baseline.maps[siteId].sha256);
+                arm.initialPostWorld = baselineSnapshot(fx, ids);
+                arm.initialStateDelta = {
+                    mapHashesChanged: ids.filter(siteId => after[siteId] !== arm.baseline.maps[siteId].sha256),
+                    trackerMemoChanged: arm.initialPostWorld.trackerMemo !== arm.baseline.trackerMemo,
+                    mapComponentChanged: hashJson(arm.initialPostWorld.mapComponent.value)
+                        !== hashJson(arm.baseline.mapComponent.value),
+                    schedulerComponentChanged: hashJson(arm.initialPostWorld.schedulerComponent.value)
+                        !== hashJson(arm.baseline.schedulerComponent.value),
+                };
+                if (executed.run.status !== 'finalized' || arm.initialWorld.job.status !== 'succeeded'
+                    || arm.initialWorld.reportJoinValid !== true) {
+                    arm.stopped = 'initial-world-progression-failed';
+                } else if (arm.initialReportMapNeutral === false) {
+                    arm.stopped = 'initial-world-progression-map-mutation';
+                }
+            } catch (error) {
+                arm.stopped = `initial-world-queue:${error.code || error.message}`;
+            }
+        };
+        try {
+            const initialOrder = rotate(pairIndex - 1);
+            for (const name of initialOrder) await initialize(name);
+            const baselineEquivalence = {
+                allEqual: siteIds.every(siteId => new Set(Object.values(states).map(arm =>
+                    arm.baseline.maps[siteId].sha256)).size === 1)
+                    && siteIds.every(siteId => new Set(Object.values(states).map(arm =>
+                        arm.baseline.maps[siteId].identityInsensitiveSha256)).size === 1)
+                    && new Set(Object.values(states).map(arm => arm.baseline.trackerMemo)).size === 1
+                    && new Set(Object.values(states).map(arm => hashJson(arm.baseline.mapComponent.value))).size === 1
+                    && new Set(Object.values(states).map(arm => hashJson(arm.baseline.schedulerComponent.value))).size === 1,
+                siteIds: [...siteIds],
+                trackerMemosEqual: new Set(Object.values(states).map(arm => arm.baseline.trackerMemo)).size === 1,
+                mapComponentsEqual: new Set(Object.values(states).map(arm =>
+                    hashJson(arm.baseline.mapComponent.value))).size === 1,
+                schedulerComponentsEqual: new Set(Object.values(states).map(arm =>
+                    hashJson(arm.baseline.schedulerComponent.value))).size === 1,
+            };
+            for (let day = 1; day <= daysPerArm; day++) {
+                const order = rotate(pairIndex - 1 + day - 1);
+                for (const name of order) {
+                    const arm = states[name];
+                    if (arm.stopped) continue;
+                    const { fx, trace, prompts, stageRef } = arm;
+                    const stage = `pair${pairIndex}-d${day}-${name}`;
+                    stageRef.current = stage;
+                    const trackerRevision = fx.state.getComponent('campaign', fx.chat.chatId, 'tracker').revision;
+                    const beforeMaps = Object.fromEntries(siteIds.map(siteId => [siteId,
+                        structuredClone(fx.lore.getMap(siteId).document)]));
+                    const previousWorld = arm.days.at(-1)?.world || arm.initialWorld;
+                    const expectedReportId = name === 'treatment' ? previousWorld?.reportId || null : null;
+                    try {
+                        const queued = queueSimulation(fx, siteIds, stage, { worldReport: name === 'treatment' });
+                        const { run, rejections } = await executeRun(fx, queued, arm.provider,
+                            { args, trace, stage, prompts });
+                        const world = name === 'treatment'
+                            ? worldTelemetry({ fx, stage, run, trace }, { strict: true }) : null;
+                        const mapJob = jobMetrics(run, 'map-evolution');
+                        const finalDurableAttempt = Number(mapJob.attempts) || 1;
+                        const allAttemptGroups = passGroupsForJob(prompts, trace, run.id, mapJob.id).groups;
+                        const groups = allAttemptGroups.filter(group =>
+                            Number(group.durableAttempt || 1) === finalDurableAttempt);
+                        const { enroute } = passGroupsForJob(prompts, trace, run.id, mapJob.id,
+                            { durableAttempt: finalDurableAttempt });
+                        const durableAttemptSummaries = [...new Set(allAttemptGroups.map(group =>
+                            Number(group.durableAttempt || 1)))].sort((a, b) => a - b).map(attempt => {
+                            const attemptGroups = allAttemptGroups.filter(group =>
+                                Number(group.durableAttempt || 1) === attempt);
+                            const entries = attemptGroups.flatMap(group => group.trace);
+                            return { durableAttempt: attempt, passGroups: attemptGroups.length,
+                                siteRoots: attemptGroups.map(group => group.root), callCount: entries.length,
+                                ...metricsForEntries(entries) };
+                        });
+                        const executorResults = Array.isArray(mapJob.output?.sites) ? mapJob.output.sites : [];
+                        const resolve = siteRootResolver(fx);
+                        const passes = groups.map((group, index) => soakPass({ group,
+                            result: executorResults[index] || null, job: mapJob, resolve,
+                            passIndex: index, stage }));
+                        const passJoinPassed = Boolean(mapJob.id) && groups.length === executorResults.length
+                            && passes.every(pass => pass.joinValid && pass.telemetryComplete
+                                && !pass.startedWithCorrection && pass.operationIdMatch !== false);
+                        const sites = siteIds.map(siteId => soakSiteDay({ fx,
+                            site: siteContext(fx, siteId).site, beforeMap: beforeMaps[siteId], passes,
+                            expectedReportId, world, reportExpected: name === 'treatment' }));
+                        const coveragePassed = sites.every(site => site.passCount > 0);
+                        const trackerRevisionDelta = fx.state.getComponent('campaign', fx.chat.chatId, 'tracker').revision - trackerRevision;
+                        const jobStatus = run.jobs.map(job => ({ id: job.id, kind: job.kind,
+                            status: job.status, attempts: job.attempts }));
+                        const executionPassed = run.status === 'finalized' && trackerRevisionDelta === 1
+                            && mapJob.status === 'succeeded' && jobStatus.length > 0
+                            && jobStatus.every(job => job.status === 'succeeded');
+                        const worldJoinPassed = name !== 'treatment' || world?.reportJoinValid === true;
+                        const controlLeakagePassed = name === 'treatment'
+                            || sites.every(site => site.deliveredReportIds.length === 0);
+                        const contractPassed = executionPassed && passJoinPassed && coveragePassed
+                            && worldJoinPassed && controlLeakagePassed;
+                        const deliveryPassed = name === 'treatment'
+                            ? sites.every(site => site.deliveryMatched) : controlLeakagePassed;
+                        const row = { day, stage, order, runStatus: run.status, jobStatus, trackerRevisionDelta,
+                            requestedSiteIds: [...siteIds], expectedReportId, world, mapEvolutionJob: mapJob,
+                            enrouteCallIds: enroute.map(request => request.callId),
+                            finalDurableAttempt, durableAttemptSummaries,
+                            executionPassed, passJoinPassed, coveragePassed, worldJoinPassed,
+                            passJoinError: passJoinPassed ? null : {
+                                finalDurableAttempt,
+                                capturedPassGroups: groups.length, executorResultRows: executorResults.length,
+                                allDurableAttemptPassGroups: allAttemptGroups.length,
+                                invalidPasses: passes.filter(pass => !pass.joinValid || !pass.telemetryComplete
+                                    || pass.startedWithCorrection || pass.operationIdMatch === false)
+                                    .map(pass => ({ passIndex: pass.passIndex, siteId: pass.siteId,
+                                        root: pass.requestedRoot, joinValid: pass.joinValid,
+                                        telemetryComplete: pass.telemetryComplete,
+                                        operationIdMatch: pass.operationIdMatch })),
+                            },
+                            sites, passes, rejections, contractPassed,
+                            deliveryPassed, deliveryMatched: deliveryPassed,
+                            mapHashes: mapHashes(fx, siteIds),
+                            identityInsensitiveMapHashes: identityInsensitiveMapHashes(fx, siteIds) };
+                        arm.days.push(row);
+                        if (!contractPassed) arm.stopped = `day-${day}-contract`;
+                    } catch (error) {
+                        arm.days.push({ day, stage, order, runStatus: 'queue-error', jobStatus: [],
+                            trackerRevisionDelta: null, requestedSiteIds: [...siteIds],
+                            expectedReportId, world: null, sites: [], passes: [],
+                            rejections: [], executionPassed: false, passJoinPassed: false,
+                            finalDurableAttempt: null, durableAttemptSummaries: [],
+                            coveragePassed: false, worldJoinPassed: false,
+                            contractPassed: false, deliveryPassed: false, deliveryMatched: false,
+                            mapHashes: mapHashes(fx, siteIds),
+                            identityInsensitiveMapHashes: identityInsensitiveMapHashes(fx, siteIds),
+                            error: { code: error.code || 'SOAK_QUEUE_ERROR', message: error.message } });
+                        arm.stopped = `day-${day}-queue:${error.code || error.message}`;
+                    }
+                }
+            }
+            const firstDay = name => states[name].days.find(row => row.day === 1);
+            const daySite = (name, id) => firstDay(name)?.sites.find(site => site.siteId === id);
+            const requestFor = (name, siteId, passIndex = 0) => daySite(name, siteId)?.passes[passIndex]?.initialRequest || null;
+            const system = request => String(request?.messages?.[0]?.content || '');
+            const requestBody = request => JSON.stringify({ messages: request?.messages || [], tools: request?.tools || [] });
+            const normalizedRequestBody = request => {
+                if (!request) return '';
+                const messages = (request.messages || []).map((message, index) => index === 1
+                    ? { ...message, content: normalizedPrompt(request) } : message);
+                return JSON.stringify({ messages, tools: request.tools || [] });
+            };
+            const compareRequestTriple = (controlA, controlB, treatment) => {
+                const comparable = Boolean(controlA && controlB && treatment);
+                return { comparable,
+                    controlExact: comparable && requestBody(controlA) === requestBody(controlB),
+                    treatmentNormalized: comparable
+                        && normalizedRequestBody(controlA) === normalizedRequestBody(treatment),
+                    systemPromptsEqual: comparable && system(controlA) === system(controlB)
+                        && system(controlA) === system(treatment),
+                    toolsEqual: comparable && JSON.stringify(controlA.tools || []) === JSON.stringify(controlB.tools || [])
+                        && JSON.stringify(controlA.tools || []) === JSON.stringify(treatment.tools || []),
+                    controlSha256: controlA ? hashText(requestBody(controlA)) : null,
+                    controlBSha256: controlB ? hashText(requestBody(controlB)) : null,
+                    treatmentSha256: treatment ? hashText(requestBody(treatment)) : null,
+                    controlNormalizedSha256: controlA ? hashText(normalizedRequestBody(controlA)) : null,
+                    controlBNormalizedSha256: controlB ? hashText(normalizedRequestBody(controlB)) : null,
+                    treatmentNormalizedSha256: treatment ? hashText(normalizedRequestBody(treatment)) : null,
+                };
+            };
+            const compareRequests = (siteId, passIndex) => {
+                const controlA = requestFor('control-a', siteId, passIndex);
+                const controlB = requestFor('control-b', siteId, passIndex);
+                const treatment = requestFor('treatment', siteId, passIndex);
+                return { siteId, passIndex,
+                    scope: 'final-durable-attempt-longitudinal-feedback',
+                    ...compareRequestTriple(controlA, controlB, treatment) };
+            };
+            const initialSiteId = siteIds[0];
+            const initialRequests = Object.fromEntries(armNames.map(name => {
+                const arm = states[name], prefix = `pair${pairIndex}-d1-${name}`;
+                const resolve = siteRootResolver(arm.fx);
+                const request = arm.prompts.find(row => row.purpose === 'map-evolution'
+                    && Number(row.durableAttempt || 1) === 1 && inStage(row, prefix)
+                    && (row.messages?.length || 0) === 2
+                    && String(row.messages?.[1]?.content || '').startsWith('EVOLVE THIS MAP')
+                    && resolve(requestSiteRoot(row)) === initialSiteId) || null;
+                return [name, request];
+            }));
+            const initialPromptComparison = { siteId: initialSiteId,
+                scope: 'first-ever-attempt-1-request-before-provider-feedback',
+                callIds: Object.fromEntries(armNames.map(name => [name, initialRequests[name]?.callId || null])),
+                controlReportIds: ['control-a', 'control-b'].flatMap(name => reportIds(initialRequests[name])),
+                treatmentReportIds: reportIds(initialRequests.treatment),
+                ...compareRequestTriple(initialRequests['control-a'], initialRequests['control-b'],
+                    initialRequests.treatment) };
+            const passPromptComparisons = siteIds.flatMap(siteId => {
+                const count = Math.max(...armNames.map(name => daySite(name, siteId)?.passCount || 0));
+                return Array.from({ length: count }, (_, passIndex) => compareRequests(siteId, passIndex));
+            });
+            const promptIsolation = siteIds.map(siteId => {
+                const comparison = compareRequests(siteId, 0);
+                return { ...comparison,
+                    passCounts: Object.fromEntries(armNames.map(name => [name, daySite(name, siteId)?.passCount || 0])),
+                    controlReportIds: ['control-a', 'control-b'].flatMap(name => daySite(name, siteId)?.deliveredReportIds || []),
+                    treatmentReportIds: daySite('treatment', siteId)?.deliveredReportIds || [] };
+            });
+            const divergenceDays = [], rawDivergenceDays = [];
+            for (let day = 1; day <= daysPerArm; day++) {
+                const left = states['control-a'].days.find(row => row.day === day);
+                const right = states['control-b'].days.find(row => row.day === day);
+                if (!left || !right) continue;
+                const sites = siteIds.filter(siteId =>
+                    left.identityInsensitiveMapHashes[siteId] !== right.identityInsensitiveMapHashes[siteId]);
+                const rawSites = siteIds.filter(siteId => left.mapHashes[siteId] !== right.mapHashes[siteId]);
+                if (sites.length) divergenceDays.push({ day, sites });
+                if (rawSites.length) rawDivergenceDays.push({ day, sites: rawSites });
+            }
+            const finalLeft = states['control-a'].days.at(-1), finalRight = states['control-b'].days.at(-1);
+            const finalComparisonValid = finalLeft?.day === daysPerArm && finalRight?.day === daysPerArm;
+            const controlNull = {
+                firstMapDivergenceDay: divergenceDays[0]?.day ?? null,
+                divergenceDays,
+                firstRawMapDivergenceDay: rawDivergenceDays[0]?.day ?? null,
+                rawDivergenceDays,
+                finalComparisonValid,
+                finalMapHashesEqual: finalComparisonValid
+                    ? siteIds.every(siteId => finalLeft.mapHashes[siteId] === finalRight.mapHashes[siteId]) : null,
+                identityInsensitiveFinalMapHashesEqual: finalComparisonValid
+                    ? siteIds.every(siteId => finalLeft.identityInsensitiveMapHashes[siteId]
+                        === finalRight.identityInsensitiveMapHashes[siteId]) : null,
+                day1PromptExact: initialPromptComparison.controlExact,
+                finalPassDay1PromptExact: promptIsolation.every(row => row.controlExact),
+            };
+            const arms = Object.fromEntries(armNames.map(name => {
+                const arm = states[name];
+                return [name, { baseline: arm.baseline, initialWorld: arm.initialWorld,
+                    initialPostWorld: arm.initialPostWorld, initialStateDelta: arm.initialStateDelta,
+                    initialRejections: arm.initialRejections, initialReportMapNeutral: arm.initialReportMapNeutral,
+                    days: arm.days, stopped: arm.stopped, finalMapHashes: mapHashes(arm.fx, siteIds),
+                    finalIdentityInsensitiveMapHashes: identityInsensitiveMapHashes(arm.fx, siteIds),
+                    trace: arm.trace, prompts: arm.prompts }];
+            }));
+            const longitudinalPromptComparabilityPassed = passPromptComparisons.every(row => !row.comparable
+                || (row.controlExact && row.treatmentNormalized && row.systemPromptsEqual && row.toolsEqual));
+            const executionAndBaselinePassed = baselineEquivalence.allEqual
+                && states.treatment.initialReportMapNeutral !== false
+                && states.treatment.initialWorld?.reportJoinValid === true
+                && initialPromptComparison.comparable && initialPromptComparison.controlExact
+                && initialPromptComparison.treatmentNormalized && initialPromptComparison.systemPromptsEqual
+                && initialPromptComparison.toolsEqual
+                && armNames.every(name => !states[name].stopped && states[name].days.length === daysPerArm
+                    && states[name].days.every(day => day.contractPassed && day.deliveryPassed));
+            const passed = executionAndBaselinePassed;
+            pairs.push({ pair: pairIndex, initialOrder, baselineEquivalence,
+                initialPromptComparison, longitudinalPromptComparabilityPassed,
+                executionAndBaselinePassed, evidenceScope: 'initial treatment-package baseline plus longitudinal mediators; not report-only identification',
+                promptIsolation, passPromptComparisons, controlNull, passed, arms });
+        } finally {
+            for (const arm of Object.values(states)) arm.fx.cleanup();
+        }
+    }
+    const aggregate = aggregateSoak(pairs, daysPerArm);
+    const passed = pairs.every(pair => pair.passed);
+    return { name: 'progression_soak', suite: 'progression', dryRun: Boolean(args['dry-run']),
+        model: endpoint?.model || null, passed, pairs, aggregate,
+        consoleSummary: { name: 'progression_soak', dryRun: Boolean(args['dry-run']),
+            model: endpoint?.model || null, passed, aggregate,
+            pairs: pairs.map(pair => ({ pair: pair.pair, passed: pair.passed,
+                baselineEquivalent: pair.baselineEquivalence.allEqual,
+                initialPromptComparison: pair.initialPromptComparison,
+                longitudinalPromptComparabilityPassed: pair.longitudinalPromptComparabilityPassed,
+                executionAndBaselinePassed: pair.executionAndBaselinePassed,
+                promptIsolation: pair.promptIsolation,
+                controlNull: pair.controlNull,
+                days: Object.fromEntries(armNames.map(name => [name, pair.arms[name].days.length])),
+                stopped: Object.fromEntries(armNames.filter(name => pair.arms[name].stopped)
+                    .map(name => [name, pair.arms[name].stopped])) })) } };
+}
+
 export function progressionCases(dependencies) {
     return [
         { name: 'progression_automatic', suite: 'progression-mechanical', run: () => runAutomatic(dependencies) },
         { name: 'progression_delivery', suite: 'progression-mechanical', run: () => runDelivery(dependencies) },
         { name: 'progression_noop_retention', suite: 'progression-mechanical', run: () => runNoopRetention(dependencies) },
+        { name: 'progression_noop_materialized', suite: 'progression-mechanical', run: () => runNoopMaterialized(dependencies) },
         { name: 'progression_restraint', suite: 'progression-mechanical', run: () => runRestraint(dependencies) },
         { name: 'progression_effect', suite: 'progression', run: endpoint => runEffect(dependencies, endpoint) },
+        { name: 'progression_soak', suite: 'progression', run: endpoint => runSoak(dependencies, endpoint) },
     ];
 }
