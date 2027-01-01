@@ -15,6 +15,7 @@ const { values: args } = parseArgs({
         'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
         model: { type: 'string' },
         rounds: { type: 'string', default: '1' },
+        'interval-minutes': { type: 'string' },
         case: { type: 'string' },
         save: { type: 'string' },
         'reverse-order': { type: 'boolean' },
@@ -34,7 +35,7 @@ const CASES = [
 ];
 
 if (args.help) {
-    console.log(`Usage: node scripts/test-gm-arena.js [--dry-run | --live] [--base-url <url>] [--model <id>] [--rounds <n>] [--case <${CASES.join('|')}>] [--reverse-order] [--swap-labels] [--save <new path>]`);
+    console.log(`Usage: node scripts/test-gm-arena.js [--dry-run | --live] [--base-url <url>] [--model <id>] [--rounds <n>] [--interval-minutes <n>] [--case <${CASES.join('|')}>] [--reverse-order] [--swap-labels] [--save <new path>]`);
     process.exit(0);
 }
 
@@ -153,6 +154,16 @@ async function runCase(name) {
     const { db, cleanup } = makeDisposableDb();
     try {
         const fixture = createWestGateFixture();
+        if (args['interval-minutes']) {
+            const iv = Number(args['interval-minutes']);
+            assert(Number.isSafeInteger(iv) && iv >= 1 && iv <= 1440, '--interval-minutes must be 1..1440.');
+            fixture.intervalMinutes = iv;
+        }
+        if (args.rounds && name === 'live_west_gate') {
+            const r = Number(args.rounds);
+            assert(Number.isSafeInteger(r) && r >= 1 && r <= 24, '--rounds must be 1..24.');
+            fixture.maxRounds = r;
+        }
         const match = createArenaMatch(db, fixture);
         const commonOpts = {
             database: db,
@@ -382,7 +393,7 @@ async function runCase(name) {
             }
             assert(model, 'No model was returned by the local endpoint.');
             const totalRounds = Number(args.rounds);
-            assert(Number.isSafeInteger(totalRounds) && totalRounds >= 1 && totalRounds <= 6, '--rounds must be 1..6.');
+            assert(Number.isSafeInteger(totalRounds) && totalRounds >= 1 && totalRounds <= 24, '--rounds must be 1..24.');
 
             setConfigFilePath(path.resolve(import.meta.dirname, '../default/config.yaml'));
             const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
