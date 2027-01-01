@@ -3,7 +3,7 @@ const MAX_EXCERPTS = 6;
 const MAX_INBOX_CHARS = 1600;
 
 const publicPostColumns = `sequence, site_id AS siteId, speaker, minutes, time_label AS timeLabel,
-    text, thread, thread_site_id AS threadSiteId, parent, committed_at AS committedAt`;
+    text, thread, thread_site_id AS threadSiteId, parent, cycle_id AS cycleId, round, committed_at AS committedAt`;
 
 export function forumState(database, worldId) {
     return database.prepare('SELECT * FROM multihog_evolution_forums WHERE world_id = ?').get(worldId);
@@ -94,8 +94,8 @@ export function commitForumWindow(database, { worldId, jobId, now, passes }) {
     // watermark prevents an old window from republishing after its posts prune.
     if (board.last_window !== null && minutes <= board.last_window) return;
     const insert = database.prepare(`INSERT INTO multihog_evolution_forum_posts
-        (world_id, sequence, site_id, speaker, minutes, time_label, text, thread, thread_site_id, parent, source_job, committed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        (world_id, sequence, site_id, speaker, minutes, time_label, text, thread, thread_site_id, parent, source_job, cycle_id, round, committed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`);
     let sequence = board.sequence;
     const outcomes = [];
     const seen = new Set();
@@ -105,8 +105,9 @@ export function commitForumWindow(database, { worldId, jobId, now, passes }) {
         const { outcome, text, parent, thread, threadSiteId } = pass.contribution;
         if (outcome === 'posted') {
             sequence++;
+            // Integrated path: use jobId as cycle identity for per-window uniqueness.
             insert.run(worldId, sequence, pass.siteId, pass.speaker, minutes, pass.timeLabel,
-                text, thread ?? sequence, threadSiteId ?? pass.siteId, parent ?? null, jobId, now);
+                text, thread ?? sequence, threadSiteId ?? pass.siteId, parent ?? null, jobId, jobId, now);
         }
         outcomes.push({ siteId: pass.siteId, outcome, delivered: pass.delivered, omitted: pass.omitted,
             expiredParents: pass.expiredParents, repliedTo: parent ?? null });

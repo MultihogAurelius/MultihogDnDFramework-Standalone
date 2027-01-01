@@ -13,11 +13,11 @@ const { values: args } = parseArgs({ options: {
     'dry-run': { type: 'boolean' }, case: { type: 'string' }, 'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
     model: { type: 'string' }, runs: { type: 'string', default: '1' }, retries: { type: 'string', default: '1' },
     cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
-    'no-boundary': { type: 'boolean' },
+    'no-boundary': { type: 'boolean' }, dedicated: { type: 'boolean' },
 } });
 const cases = ['baseline_quiet', 'baseline_contested', 'room_quiet', 'room_contested', 'room_reversed', 'room_interrupted', 'room_rollback'];
 if (args.help) {
-    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary]`);
+    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary] [--dedicated]`);
 } else {
     await main();
 }
@@ -63,6 +63,11 @@ function fixture(contested, reversed) {
 async function main() {
     const selected = args.case ? cases.filter(name => args.case === name) : cases;
     assert(selected.length, `Unknown case: ${args.case}`);
+    // room_interrupted and room_rollback test integrated-path atomicity (forum publication
+    // coupled to map evolution commit). In dedicated mode, discussion publishes independently
+    // before map evolution, so these semantics don't apply. Skip them.
+    const dedicatedSkip = new Set(['room_interrupted', 'room_rollback']);
+    const effectiveSelected = args.dedicated ? selected.filter(n => !dedicatedSkip.has(n)) : selected;
     const runs = Number(args.runs), retries = Number(args.retries);
     assert(Number.isSafeInteger(runs) && runs >= 1 && Number.isSafeInteger(retries) && retries >= 0);
     if (args.save) assert(!fs.existsSync(args.save), 'Choose a new artifact path.');
@@ -85,7 +90,7 @@ async function main() {
     const { runWorldSimulationTick } = await import('../src/multihog/world-simulation-worker.js');
     const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
     const results = [];
-    for (const name of selected) {
+    for (const name of effectiveSelected) {
         for (let run = 1; run <= runs; run++) {
             const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evolution-forum-'));
             const trace = { name, run, ticks: [], profile: { model, ...(args['dry-run'] ? {} : { endpoint: base }) } };
@@ -121,8 +126,9 @@ async function main() {
                 trace.fixture = world;
                 trace.mode = scripted ? 'scripted' : 'live';
                 trace.boundary = args['no-boundary'] ? 'open' : 'bounded';
+                trace.architecture = args.dedicated ? 'dedicated' : 'integrated';
                 if (room) runtime.setForum({ worldId, expectedRevision: simulation.revision, mutationId: 'enable', enabled: true,
-                    knowledgeBoundary: !args['no-boundary'] });
+                    knowledgeBoundary: !args['no-boundary'], dedicated: Boolean(args.dedicated) });
                 const notifications = [];
                 const unsubscribe = runtime.subscribeForum(worldId, () => notifications.push(runtime.readForum(worldId).sequence));
                 const rootText = 'Could the old graveyard become neutral ground for the winter?';
@@ -144,8 +150,12 @@ async function main() {
                     const provider = { async* dispatch(request) {
                         const started = Date.now();
                         const user = request.messages.find(message => message.role === 'user')?.content || '';
-                        const site = user.match(/Exact site root: (.+)/)?.[1];
-                        const call = { site, messages: request.messages, tools: request.tools || [], output: '', reasoning: '', accounting: [] };
+                        // Forum-round requests have a different user message format
+                        const isForumRound = request.purpose === 'forum-round';
+                        const site = isForumRound
+                            ? user.match(/## YOUR SITE\n(.+?)(?:\n|$)/)?.[1]?.split(' (')[0]
+                            : user.match(/Exact site root: (.+)/)?.[1];
+                        const call = { site, purpose: request.purpose, messages: request.messages, tools: request.tools || [], output: '', reasoning: '', accounting: [], offered: 0 };
                         tick.calls.push(call);
                         try {
                             if (!scripted) {
@@ -156,18 +166,31 @@ async function main() {
                                 }
                                 return;
                             }
+                            // Scripted forum-round response
+                            if (isForumRound) {
+                                let forumPost = null;
+                                if (room && step === 0 && site === 'Brackenford') forumPost = { channel: 'room', text: rootText };
+                                if (room && step === 1 && site === 'Sunken Barrow') forumPost = { channel: 'room', reply_to: 'p1', text: 'I would trade labor for dry ground nearby.' };
+                                if (room && step === 2 && site === 'Blackwood Camp') forumPost = { channel: 'room', reply_to: 'p2', text: 'We will keep to the ridge until the river falls.' };
+                                call.output = JSON.stringify({ forum: forumPost ? [forumPost] : [] });
+                                call.offered = forumPost ? 1 : 0;
+                                yield { type: 'delta', text: call.output };
+                                yield { type: 'done' };
+                                return;
+                            }
                             const output = { noop: true };
                             let post;
-                            if (room && step === 0 && site === 'Brackenford') post = { text: rootText };
-                            if (room && step === 1 && site === 'Sunken Barrow') post = { reply_to: 'p1', text: 'I would trade labor for dry ground nearby.' };
-                            if (room && step === 2 && site === 'Blackwood Camp') post = { reply_to: 'p2', text: 'We will keep to the ridge until the river falls.' };
-                            if (room && step === 2 && site === 'Brackenford') post = { reply_to: 'p999', text: 'Unavailable parent.' };
+                            // In dedicated mode, map passes produce no forum output.
+                            if (room && !args.dedicated && step === 0 && site === 'Brackenford') post = { text: rootText };
+                            if (room && !args.dedicated && step === 1 && site === 'Sunken Barrow') post = { reply_to: 'p1', text: 'I would trade labor for dry ground nearby.' };
+                            if (room && !args.dedicated && step === 2 && site === 'Blackwood Camp') post = { reply_to: 'p2', text: 'We will keep to the ridge until the river falls.' };
+                            if (room && !args.dedicated && step === 2 && site === 'Brackenford') post = { reply_to: 'p999', text: 'Unavailable parent.' };
                             if (post) output.forum = [{ channel: 'room', ...post }];
                             call.output = JSON.stringify(output);
                             assert(!JSON.stringify(runtime.readForum(worldId)).includes('Unavailable parent.'));
                             yield { type: 'reasoning', text: 'Private fixture reasoning.' };
                             yield { type: 'delta', text: call.output };
-                            if (room) {
+                            if (room && !args.dedicated) {
                                 assert.equal(runtime.getLiveProgress(worldId)?.reasoning, '');
                                 assert.equal(runtime.getLiveProgress(worldId)?.output, '');
                                 assert.equal(runtime.readForum(worldId).sequence, step);
@@ -179,8 +202,10 @@ async function main() {
                             yield { type: 'done' };
                         } finally {
                             call.durationMs = Date.now() - started;
-                            const raw = parseMapArchitectResponse(call.output).value;
-                            call.offered = Array.isArray(raw?.forum) ? raw.forum.length : 0;
+                            if (!isForumRound) {
+                                const raw = parseMapArchitectResponse(call.output).value;
+                                call.offered = Array.isArray(raw?.forum) ? raw.forum.length : 0;
+                            }
                         }
                     } };
                     const execute = () => runWorldSimulationTick({ runtime, worldId, ...queued,
@@ -208,11 +233,19 @@ async function main() {
                     assert.equal(result.run.status, 'finalized', JSON.stringify(result.run.error || result.run.jobs[0]?.error));
                     assert(!JSON.stringify(result.run).includes(rootText));
                     if (scripted) {
-                        assert.equal(tick.calls.length, interrupted ? 4 : 3);
-                        for (const call of tick.calls) {
-                            assert.equal(call.messages[0].content.includes('WRITERS’ ROOM'), room);
+                        const mapCalls = tick.calls.filter(c => c.purpose !== 'forum-round');
+                        const forumCalls = tick.calls.filter(c => c.purpose === 'forum-round');
+                        if (args.dedicated) {
+                            // Dedicated mode: forum-round calls + map-evolution calls
+                            assert.equal(forumCalls.length, room ? 3 : 0);
+                            assert.equal(mapCalls.length, interrupted ? 4 : 3);
+                        } else {
+                            assert.equal(tick.calls.length, interrupted ? 4 : 3);
+                        }
+                        for (const call of mapCalls) {
+                            assert.equal(call.messages[0].content.includes('WRITERS’ ROOM'), room && !args.dedicated);
                             const inbox = call.messages[1].content.split('WRITERS’ ROOM INBOX (quoted JSON)\n')[1];
-                            if (room) {
+                            if (room && inbox) {
                                 const refs = JSON.parse(inbox).map(post => post.ref);
                                 assert(!refs.includes(`p${step + 1}`));
                                 assert.equal(refs.includes('p1'), step > 0 && call.site !== 'Brackenford');
@@ -234,10 +267,22 @@ async function main() {
                         [['Brackenford', null, 1], ['Sunken Barrow', 1, 1], ['Blackwood Camp', 2, 1]]);
                     assert.deepEqual(runtime.readForum(worldId, 1).posts.map(post => post.sequence), [2, 3]);
                     assert.deepEqual(notifications, [1, 2, 3]);
-                    assert(trace.deliveries.some(pass => pass.outcome === 'undelivered_parent'));
+                    if (args.dedicated) {
+                        // Dedicated mode: verify receipts are persisted and map passes produced no forum output
+                        const receipts = database.prepare('SELECT outcome, COUNT(*) AS n FROM multihog_evolution_forum_receipts WHERE world_id = ? GROUP BY outcome').all(worldId);
+                        assert(receipts.some(r => r.outcome === 'posted'), 'Dedicated mode should have posted receipts');
+                        const mapCalls = trace.ticks.flatMap(t => t.calls).filter(c => c.purpose !== 'forum-round');
+                        for (const call of mapCalls) {
+                            const raw = parseMapArchitectResponse(call.output).value;
+                            assert(!raw?.forum?.length, 'Dedicated map passes must not produce forum output');
+                        }
+                    } else {
+                        assert(trace.deliveries.some(pass => pass.outcome === 'undelivered_parent'));
+                    }
                 }
                 if (scripted && name === 'room_reversed') {
-                    assert.deepEqual(trace.ticks[0].calls.map(call => call.site), ['Blackwood Camp', 'Sunken Barrow', 'Brackenford']);
+                    const mapCalls = trace.ticks[0].calls.filter(c => c.purpose !== 'forum-round');
+                    assert.deepEqual(mapCalls.map(call => call.site), ['Blackwood Camp', 'Sunken Barrow', 'Brackenford']);
                 }
                 const evolved = exportIndependentWorld({ app, repository, worldId, title: 'Forum dyno export',
                     expected: { worldRevision: runtime.get(worldId).revision }, mutationId: 'export' });
@@ -252,7 +297,8 @@ async function main() {
                 fs.rmSync(root, { recursive: true, force: true });
             }
             results.push(trace);
-            console.log(JSON.stringify({ case: name, run, mode: trace.mode, boundary: trace.boundary, passed: trace.passed,
+            console.log(JSON.stringify({ case: name, run, mode: trace.mode, boundary: trace.boundary,
+                architecture: trace.architecture, passed: trace.passed,
                 calls: trace.ticks.map(tick => tick.calls.length),
                 offered: trace.ticks.map(tick => tick.calls.reduce((sum, call) => sum + call.offered, 0)),
                 tickStatuses: trace.ticks.map(tick => tick.run?.status),

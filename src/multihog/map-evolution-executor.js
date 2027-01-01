@@ -12,8 +12,9 @@ import {
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
-import { EVOLUTION_FORUM_PROMPT, EVOLUTION_FORUM_PROMPT_OPEN } from '../../public/scripts/multihog/evolution-forum-prompt.js';
+import { EVOLUTION_FORUM_PROMPT, EVOLUTION_FORUM_PROMPT_OPEN, EVOLUTION_FORUM_KNOWLEDGE_BOUNDARY } from '../../public/scripts/multihog/evolution-forum-prompt.js';
 import { forumContribution, forumInbox, forumState, readPinnedForum } from './evolution-forum.js';
+import { runDiscussionRound, readDiscussionForEvolution } from './forum-rounds.js';
 import {
     appendEvolutionBacklogEntry,
     appendEvolutionThreads,
@@ -894,8 +895,15 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             seed.readUInt32BE(0) / 2 ** 32, seed.readUInt32BE(4) / 2 ** 32, manual?.simulation?.curveballs ?? settings.mapEvolutionCurveballs);
         prompt.options.curveball = curveball;
         const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
-        const inbox = pinnedForum && windowEndMinutes === currentMinutes
-            ? forumInbox(pinnedForum, key, currentMinutes, windowEndMinutes) : null;
+        const isDedicated = Boolean(forumBoard?.dedicated);
+        // In dedicated mode, read the published discussion from the discussion phase.
+        // In integrated mode, use the pinned forum from the job claim.
+        const discussionPosts = isDedicated && dedicatedDiscussion?.cutoff
+            ? readDiscussionForEvolution(repository.database, run.worldId, dedicatedDiscussion.cutoff)
+            : null;
+        const effectiveForum = isDedicated ? discussionPosts : pinnedForum;
+        const inbox = effectiveForum && windowEndMinutes === currentMinutes
+            ? forumInbox(effectiveForum, key, currentMinutes, windowEndMinutes) : null;
         const forumContext = inbox ? `\n\nWRITERS’ ROOM INBOX (quoted JSON)\n${JSON.stringify(inbox.excerpts)}` : '';
         let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
         let transaction, committed, rawOutcomes, rawContribution;
@@ -924,8 +932,16 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     : String(settings.mapEvolutionAuthorityContractPrompt || '').trim(),
             ].filter(Boolean).join('\n\n'));
         const authorSystemContent = worldMode ? `${baseSystemContent}\n\nAUTHOR-ONLY WORLD SIMULATION: There is no player, party, current location, combat bubble, or chat history. Do not create player or party assets, do not use player chronicles, and evolve only world-owned map state.` : baseSystemContent;
-        const forumPrompt = forumBoundary ? EVOLUTION_FORUM_PROMPT : EVOLUTION_FORUM_PROMPT_OPEN;
-        const systemContent = inbox ? `${authorSystemContent}\n\n${forumPrompt}` : authorSystemContent;
+        // In dedicated mode, the map pass reads discussion as context but produces no forum output.
+        // Only the knowledge boundary policy applies (no output format instructions).
+        // In integrated mode, the full forum prompt (boundary + output format) applies.
+        let systemContent = authorSystemContent;
+        if (inbox && !isDedicated) {
+            const forumPrompt = forumBoundary ? EVOLUTION_FORUM_PROMPT : EVOLUTION_FORUM_PROMPT_OPEN;
+            systemContent = `${authorSystemContent}\n\n${forumPrompt}`;
+        } else if (inbox && isDedicated && forumBoundary) {
+            systemContent = `${authorSystemContent}\n\n${EVOLUTION_FORUM_KNOWLEDGE_BOUNDARY}`;
+        }
         for (let attempt = 0; attempt < 3; attempt++) {
             skippedFrozen = [];
             const raw = await runResolveClashLoop({
@@ -942,7 +958,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const parsed = parseMapArchitectResponse(raw);
             transaction = parsed.value ? { ...parsed.value } : null;
             rawOutcomes = transaction?.report_outcomes;
-            rawContribution = transaction?.forum;
+            // In dedicated mode, the map pass produces no forum output.
+            rawContribution = isDedicated ? undefined : transaction?.forum;
             if (inbox && transaction) delete transaction.forum;
             if (transaction) delete transaction.report_outcomes;
             committed = !transaction ? { ok: false, errors: [{ code: 'MAP_EVOLUTION_INVALID_RESPONSE', path: '$', hint: parsed.error || 'Invalid JSON.' }] }
@@ -1012,7 +1029,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             userPrompt = correctionPrompt({ ...prompt.options, priorOutput, errors: committed.errors, attempt: attempt + 1, clashReceipts });
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
         }
-        if (inbox && !committed.alreadyApplied) {
+        // In dedicated mode, forum publication already happened in the discussion phase.
+        if (!isDedicated && inbox && !committed.alreadyApplied) {
             forumPasses.push({ siteId: key, speaker: site.siteRoot, minutes: windowEndMinutes, timeLabel: windowEndTime,
                 contribution: forumContribution(rawContribution, inbox),
                 delivered: [...inbox.refs.keys()], omitted: inbox.omitted, expiredParents: inbox.expiredParents });
@@ -1138,6 +1156,38 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             ...(clashAdjustments.length ? { clashAdjustments } : {}),
             ...(skippedFrozen.length ? { skippedFrozen } : {}) });
     };
+    // Dedicated discussion phase: run forum inference independently before map evolution.
+    // Published posts are committed in their own transaction and survive map failures.
+    let dedicatedDiscussion = null;
+    const forumBoard = worldMode ? forumState(repository.database, run.worldId) : null;
+    if (worldMode && forumBoard?.enabled && forumBoard.dedicated && selection.due.length > 0) {
+        const discussionSites = selection.due.map(site => ({
+            entryId: site.entryId,
+            siteRoot: site.siteRoot,
+            premise: worldSites[site.entryId]?.premise || site.document?.site || '',
+            briefing: `${site.siteRoot} (${site.kind}): ${worldSites[site.entryId]?.premise || 'No additional context.'}`,
+        }));
+        try {
+            dedicatedDiscussion = await runDiscussionRound({
+                database: repository.database,
+                worldId: run.worldId,
+                worldMinutes: currentMinutes,
+                worldTimeLabel: currentTime,
+                worldRevision: run.revision ?? 0,
+                sites: discussionSites,
+                provider,
+                profile,
+                knowledgeBoundary: forumBoard.knowledge_boundary !== 0,
+                notify: (id) => repository.notifyForumPublished?.(id),
+            });
+        } catch (discussionError) {
+            // Discussion failure must not block map evolution.
+            // Record degraded coverage and continue with the last committed context.
+            console.warn('[Multihog] Dedicated discussion round failed:', discussionError?.message || discussionError);
+            dedicatedDiscussion = { error: String(discussionError?.message || discussionError).slice(0, 200) };
+        }
+    }
+
     try {
         for (const site of selection.due) {
             const key = site.entryId;

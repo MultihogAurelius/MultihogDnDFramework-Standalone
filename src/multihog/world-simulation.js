@@ -217,12 +217,19 @@ export class WorldSimulationRuntime {
         }
     }
 
-    setForum({ worldId, expectedRevision, mutationId, enabled, knowledgeBoundary = true }) {
+    /** Public wrapper for dedicated discussion round publication notifications. */
+    notifyForumPublished(worldId) {
+        const { id } = worldRow(this.database, worldId);
+        this.#notifyForum(id);
+    }
+
+    setForum({ worldId, expectedRevision, mutationId, enabled, knowledgeBoundary = true, dedicated = false }) {
         const id = requiredWorldId(worldId);
         requiredRevision(expectedRevision);
         if (typeof enabled !== 'boolean') throw new MultihogStateError('Choose whether to enable the Writers’ Room.', 'INVALID_FORUM_SETTING', 400);
         if (typeof knowledgeBoundary !== 'boolean') throw new MultihogStateError('Choose whether to enforce the knowledge boundary.', 'INVALID_FORUM_SETTING', 400);
-        const result = this.#mutation(mutationId, { action: 'world.simulation.forum', worldId: id, expectedRevision, enabled, knowledgeBoundary }, () => {
+        if (typeof dedicated !== 'boolean') throw new MultihogStateError('Choose the forum inference mode.', 'INVALID_FORUM_SETTING', 400);
+        const result = this.#mutation(mutationId, { action: 'world.simulation.forum', worldId: id, expectedRevision, enabled, knowledgeBoundary, dedicated }, () => {
             const world = worldRow(this.database, id);
             if (world.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, world.revision);
             const active = this.database.prepare(`SELECT 1 FROM multihog_world_generation_runs
@@ -230,15 +237,18 @@ export class WorldSimulationRuntime {
             if (active) throw new MultihogStateError('Wait for the tick to finish before changing the Writers’ Room.',
                 'WORLD_SIMULATION_IN_PROGRESS', 409);
             const current = forumState(this.database, id);
-            if (enabled === this.forumEnabled(id) && Number(knowledgeBoundary) === (current?.knowledge_boundary ?? 1)) {
-                return { enabled, knowledgeBoundary, revision: world.revision };
+            if (enabled === this.forumEnabled(id)
+                && Number(knowledgeBoundary) === (current?.knowledge_boundary ?? 1)
+                && Number(dedicated) === (current?.dedicated ?? 0)) {
+                return { enabled, knowledgeBoundary, dedicated, revision: world.revision };
             }
             const now = Date.now();
-            this.database.prepare(`INSERT INTO multihog_evolution_forums (world_id, enabled, knowledge_boundary) VALUES (?, ?, ?)
-                ON CONFLICT(world_id) DO UPDATE SET enabled = excluded.enabled, knowledge_boundary = excluded.knowledge_boundary, pinned_job = NULL`)
-                .run(id, Number(enabled), Number(knowledgeBoundary));
+            this.database.prepare(`INSERT INTO multihog_evolution_forums (world_id, enabled, knowledge_boundary, dedicated) VALUES (?, ?, ?, ?)
+                ON CONFLICT(world_id) DO UPDATE SET enabled = excluded.enabled, knowledge_boundary = excluded.knowledge_boundary,
+                    dedicated = excluded.dedicated, pinned_job = NULL`)
+                .run(id, Number(enabled), Number(knowledgeBoundary), Number(dedicated));
             this.database.prepare('UPDATE multihog_world_simulations SET revision = revision + 1, updated_at = ? WHERE id = ?').run(now, id);
-            return { enabled, knowledgeBoundary, revision: world.revision + 1 };
+            return { enabled, knowledgeBoundary, dedicated, revision: world.revision + 1 };
         });
         this.#notifyForum(id);
         return result;

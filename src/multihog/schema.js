@@ -440,6 +440,7 @@ export function ensureMultihogSchema(database) {
             world_id TEXT PRIMARY KEY REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
             enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
             knowledge_boundary INTEGER NOT NULL DEFAULT 1 CHECK (knowledge_boundary IN (0, 1)),
+            dedicated INTEGER NOT NULL DEFAULT 0 CHECK (dedicated IN (0, 1)),
             sequence INTEGER NOT NULL DEFAULT 0,
             pinned_job TEXT,
             cutoff INTEGER NOT NULL DEFAULT 0,
@@ -458,9 +459,38 @@ export function ensureMultihogSchema(database) {
             thread_site_id TEXT NOT NULL,
             parent INTEGER,
             source_job TEXT NOT NULL,
+            cycle_id TEXT NOT NULL DEFAULT '',
+            round INTEGER NOT NULL DEFAULT 0,
             committed_at INTEGER NOT NULL,
             PRIMARY KEY (world_id, sequence),
-            UNIQUE (world_id, site_id, minutes)
+            UNIQUE (world_id, site_id, cycle_id, round)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forum_rounds (
+            world_id TEXT NOT NULL REFERENCES multihog_evolution_forums(world_id) ON DELETE CASCADE,
+            cycle_id TEXT NOT NULL,
+            round INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
+            cutoff INTEGER NOT NULL DEFAULT 0,
+            world_minutes INTEGER NOT NULL,
+            world_time_label TEXT NOT NULL,
+            world_revision INTEGER NOT NULL,
+            knowledge_boundary INTEGER NOT NULL DEFAULT 1 CHECK (knowledge_boundary IN (0, 1)),
+            round_count INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            closed_at INTEGER,
+            PRIMARY KEY (world_id, cycle_id, round)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forum_receipts (
+            world_id TEXT NOT NULL,
+            cycle_id TEXT NOT NULL,
+            round INTEGER NOT NULL,
+            site_id TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('posted', 'silent', 'invalid_post', 'invalid_text', 'invalid_count', 'undelivered_parent', 'failed', 'timeout')),
+            post_sequence INTEGER,
+            error TEXT,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (world_id, cycle_id, round, site_id),
+            FOREIGN KEY (world_id, cycle_id, round) REFERENCES multihog_evolution_forum_rounds(world_id, cycle_id, round) ON DELETE CASCADE
         ) STRICT;
         CREATE TABLE IF NOT EXISTS multihog_world_evolution_history (
             id TEXT PRIMARY KEY,
@@ -577,6 +607,56 @@ export function ensureMultihogSchema(database) {
             if (ownTx) database.exec('COMMIT');
         } catch (error) {
             if (ownTx) database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+    if (forumColumns.size > 0 && !forumColumns.has('dedicated')) {
+        const ownTx = !database.isTransaction;
+        if (ownTx) database.exec('BEGIN IMMEDIATE');
+        try {
+            database.exec(`ALTER TABLE multihog_evolution_forums ADD COLUMN dedicated INTEGER NOT NULL DEFAULT 0 CHECK (dedicated IN (0, 1))`);
+            if (ownTx) database.exec('COMMIT');
+        } catch (error) {
+            if (ownTx) database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+    // Rebuild forum posts table to replace the one-post-per-timestamp constraint
+    // with one-post-per-site-per-round, enabling dedicated discussion rounds.
+    const forumPostColumns = new Set(database.prepare('PRAGMA table_info(multihog_evolution_forum_posts)').all().map(row => row.name));
+    if (forumPostColumns.size > 0 && !forumPostColumns.has('cycle_id')) {
+        const ownTx = !database.isTransaction;
+        if (ownTx) database.exec('BEGIN IMMEDIATE');
+        try {
+            database.exec(`
+                CREATE TABLE multihog_evolution_forum_posts_next (
+                    world_id TEXT NOT NULL REFERENCES multihog_evolution_forums(world_id) ON DELETE CASCADE,
+                    sequence INTEGER NOT NULL,
+                    site_id TEXT NOT NULL,
+                    speaker TEXT NOT NULL,
+                    minutes INTEGER NOT NULL,
+                    time_label TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    thread INTEGER NOT NULL,
+                    thread_site_id TEXT NOT NULL,
+                    parent INTEGER,
+                    source_job TEXT NOT NULL,
+                    cycle_id TEXT NOT NULL DEFAULT '',
+                    round INTEGER NOT NULL DEFAULT 0,
+                    committed_at INTEGER NOT NULL,
+                    PRIMARY KEY (world_id, sequence),
+                    UNIQUE (world_id, site_id, cycle_id, round)
+                ) STRICT;
+                INSERT INTO multihog_evolution_forum_posts_next
+                    (world_id, sequence, site_id, speaker, minutes, time_label, text, thread, thread_site_id, parent, source_job, cycle_id, round, committed_at)
+                    SELECT world_id, sequence, site_id, speaker, minutes, time_label, text, thread, thread_site_id, parent, source_job, '', 0, committed_at
+                    FROM multihog_evolution_forum_posts;
+                DROP TABLE multihog_evolution_forum_posts;
+                ALTER TABLE multihog_evolution_forum_posts_next RENAME TO multihog_evolution_forum_posts;
+            `);
+            if (ownTx) database.exec('COMMIT');
+        } catch (error) {
+            if (ownTx && database.isTransaction) database.exec('ROLLBACK');
             throw error;
         }
     }
