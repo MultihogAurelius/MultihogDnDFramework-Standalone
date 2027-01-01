@@ -100,6 +100,24 @@ router.use((request, response, next) => {
     }
 });
 
+router.post('/orphans/preview', (request, response) => {
+    try {
+        const { root, worlds } = request.user.directories;
+        return response.json(getLorebookRepository(root, worlds).previewOrphanWorlds());
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
+router.post('/orphans/delete', (request, response) => {
+    try {
+        const { root, worlds } = request.user.directories;
+        return response.json(getLorebookRepository(root, worlds).deleteOrphanWorlds(request.body?.token));
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
 router.post('/list', async (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);

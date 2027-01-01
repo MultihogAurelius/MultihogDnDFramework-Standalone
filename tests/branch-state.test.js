@@ -59,6 +59,64 @@ describe('historical isolated campaign branches', () => {
             state: { activeRouterKeys: [npcId, futureId], campaignBooks: ['People'] } });
     });
     afterEach(() => { close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
+
+    function seedWorld(scopeId = crypto.randomUUID()) {
+        const book = `World ${scopeId}`;
+        lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(),
+            operations: [{ op: 'create', book, category: 'NPC', label: 'Keeper', content: 'Guard.' }] });
+        lore.saveScopeState({ scopeId, expectedRevision: lore.getScopeState(scopeId).revision,
+            mutationId: crypto.randomUUID(), state: { campaignBooks: [book] } });
+        return book;
+    }
+
+    test('orphan cleanup protects chat tombstones, shared, native, redirected and simulated worlds', () => {
+        const chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Keep', mutationId: 'keep' });
+        seedWorld(chat.chatId);
+        expect(lore.previewOrphanWorlds().worlds).toEqual([]);
+        chats.deleteChat({ ...chat, expectedRevision: chat.revision, mutationId: 'soft-delete' });
+        const shared = seedWorld();
+        lore.attachBookToScope(source.chatId, shared);
+        const native = crypto.randomUUID();
+        seedWorld(native);
+        lore.deleteScope(native);
+        const redirected = crypto.randomUUID();
+        seedWorld(redirected);
+        field('campaign-config', 'lorebookScopeId', redirected, secondVariant, 'redirect');
+        const simulation = crypto.randomUUID();
+        seedWorld(simulation);
+        lore.database.prepare('INSERT INTO multihog_world_simulations VALUES (?, ?, 1, ?, 1, ?, 1, 1)')
+            .run(simulation, crypto.randomUUID(), 'Keep', 'ready');
+        expect(lore.previewOrphanWorlds().worlds).toEqual([]);
+    });
+
+    test('an edit after preview invalidates cleanup even when the name and entry count stay the same', () => {
+        const scopeId = crypto.randomUUID();
+        const book = seedWorld(scopeId);
+        const preview = lore.previewOrphanWorlds();
+        const { id } = lore.database.prepare('SELECT public_id AS id FROM entries WHERE lorebook_id=?')
+            .get(preview.worlds[0].id);
+        lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(),
+            operations: [{ op: 'replace', id, content: 'New content.' }] });
+        expect(() => lore.deleteOrphanWorlds(preview.token)).toThrow(/review/i);
+        expect(lore.previewOrphanWorlds().worlds[0].name).toBe(book);
+    });
+
+    test('cleanup requires the exact preview and rechecks ownership atomically', () => {
+        const firstBook = seedWorld();
+        const secondBook = seedWorld();
+        const preview = lore.previewOrphanWorlds();
+        expect(preview.worlds.map(w => w.name)).toEqual([firstBook, secondBook]);
+        expect(preview.worlds[0].entries).toBe(1);
+        expect(() => lore.deleteOrphanWorlds()).toThrow(/review/i);
+        lore.attachBookToScope(source.chatId, secondBook);
+        expect(() => lore.deleteOrphanWorlds(preview.token)).toThrow(/review/i);
+        const refreshed = lore.previewOrphanWorlds();
+        expect(refreshed.worlds.map(w => w.name)).toEqual([firstBook]);
+        expect(lore.deleteOrphanWorlds(refreshed.token).deleted).toBe(1);
+        expect(lore.listBooks().map(b => b.name)).toContain(secondBook);
+        expect(lore.listBooks().map(b => b.name)).not.toContain(firstBook);
+        expect(() => lore.deleteOrphanWorlds(refreshed.token)).toThrow(/review/i);
+    });
     function request(overrides = {}) { return { sourceChatId: source.chatId, throughMessageId: first.message_id,
         targetChatId: crypto.randomUUID(), name: 'Separate timeline', expectedRevision: source.revision,
         loadToken: source.loadToken, mutationId: 'branch', ...overrides }; }

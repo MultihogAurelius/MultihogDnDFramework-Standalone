@@ -741,6 +741,12 @@ The chat also formats recognized skill, attack, damage and custom RNG results as
 
 ---
 
+## Clean up orphaned chat worlds
+
+Open **World Info** and choose the **broom** beside the trash can. Review the exact world names, entry counts and history counts before choosing **Delete permanently**. Cancel leaves everything intact. Deletion removes the listed lorebooks, their maps and lore history. If the list changes while you review it, reopen the preview.
+
+Cleanup only offers a generated `World <UUID>` when its campaign has no chat record and its scope belongs exclusively to that book. Recoverable deleted chats still own their worlds. Shared books, independent simulations, unscoped books and uncertain matches stay in the list.
+
 ## The Lorebook Agent
 
 The agent dates temporary facts using the campaign calendar or day count. For example, a closure announced as “today only” on Day 6 should be recorded as “closed through the end of Day 6.” The GM checks whether the notice still applies. An expired notice alone doesn’t confirm that repairs are complete.

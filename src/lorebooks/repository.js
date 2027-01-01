@@ -807,6 +807,58 @@ export class LorebookRepository {
         return { ...result, data: this.getBook(name) };
     }
 
+    previewOrphanWorlds() {
+        // A missing projection or a deleted_at timestamp never proves loss of ownership.
+        // Require the generated name, exclusive binding and campaign manifest to agree.
+        const worlds = this.database.prepare(`SELECT b.id, b.name, b.revision, s.scope_id AS scopeId,
+                s.revision AS scopeRevision, b.updated_at AS updatedAt,
+                (SELECT count(*) FROM entries WHERE lorebook_id=b.id) AS entries,
+                (SELECT count(*) FROM lore_change_sets WHERE scope_id=s.scope_id) AS history
+            FROM lorebooks b JOIN scope_books sb ON sb.lorebook_id=b.id
+            JOIN scope_state s ON s.scope_id=sb.scope_id
+            WHERE b.name COLLATE BINARY = 'World ' || s.scope_id
+              AND json_array_length(s.state_json, '$.campaignBooks')=1
+              AND json_extract(s.state_json, '$.campaignBooks[0]')=b.name COLLATE BINARY
+              AND NOT EXISTS (SELECT 1 FROM scope_books x WHERE x.lorebook_id=b.id AND x.scope_id<>s.scope_id)
+              AND NOT EXISTS (SELECT 1 FROM scope_books x WHERE x.scope_id=s.scope_id AND x.lorebook_id<>b.id)
+              AND NOT EXISTS (SELECT 1 FROM chats WHERE id=s.scope_id)
+              AND NOT EXISTS (SELECT 1 FROM chats WHERE id=s.scope_id COLLATE NOCASE
+                  OR instr(lower(metadata_json), lower(s.scope_id)))
+              AND NOT EXISTS (SELECT 1 FROM multihog_world_simulations WHERE id=s.scope_id COLLATE NOCASE
+                  OR library_world_id=s.scope_id COLLATE NOCASE)
+              AND NOT EXISTS (SELECT 1 FROM multihog_components WHERE scope_id=s.scope_id COLLATE NOCASE
+                  OR instr(lower(payload), lower(s.scope_id)))
+              AND NOT EXISTS (SELECT 1 FROM documents WHERE document_key=s.scope_id COLLATE NOCASE
+                  OR instr(lower(payload), lower(s.scope_id)))
+              AND NOT EXISTS (SELECT 1 FROM scope_state x WHERE x.scope_id<>s.scope_id
+                  AND instr(lower(x.state_json), lower(s.scope_id)))
+              AND NOT EXISTS (SELECT 1 FROM campaign_history WHERE campaign_key=s.scope_id COLLATE NOCASE)
+              AND NOT EXISTS (SELECT 1 FROM campaign_redo WHERE campaign_key=s.scope_id COLLATE NOCASE)
+            ORDER BY b.id`).all().filter(world =>
+            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(world.scopeId)
+            && !fs.existsSync(path.join(this.worldsDirectory, safeBookFilename(world.name))));
+        return { worlds, token: checksum(json(worlds)) };
+    }
+
+    deleteOrphanWorlds(token) {
+        this.#assertWritable();
+        const events = { action: 'book.cleanup', bookIds: new Set(), scopeIds: new Set(), entryIds: new Set() };
+        return this.#projectedTransaction(() => {
+            const preview = this.previewOrphanWorlds();
+            if (!preview.worlds.length || token !== preview.token) {
+                throw new LorebookError('The cleanup list changed. Review it again.', 'STALE_WORLD_CLEANUP', 409);
+            }
+            for (const { id, scopeId } of preview.worlds) {
+                this.#captureBookEvent(events, id);
+                this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id=?').run(scopeId);
+                this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id=?').run(scopeId);
+                this.database.prepare('DELETE FROM scope_state WHERE scope_id=?').run(scopeId);
+                this.database.prepare('DELETE FROM lorebooks WHERE id=?').run(id);
+            }
+            return { deleted: preview.worlds.length };
+        }, new Set(), '', events);
+    }
+
     deleteBook(name) {
         this.#assertWritable();
         const filename = safeBookFilename(name);
