@@ -6,9 +6,16 @@ import { multihogFetch } from '../../../../multihog/api-fetch.js';
 import { refreshRemovedWorlds } from '../../../../world-info.js';
 import { withSettingsPopupTheme } from './settings-popup.js';
 
+function cleanupList() {
+    const list = document.createElement('div');
+    list.className = 'rt-cleanup-list';
+    list.tabIndex = 0;
+    return list;
+}
+
 function describeDeletedCampaign(parent, campaign, selectable) {
     const row = parent.appendChild(document.createElement('div'));
-    row.className = 'textLeft';
+    row.className = 'rt-cleanup-row';
     const label = row.appendChild(document.createElement('label'));
     label.className = 'checkbox_label';
     let checkbox;
@@ -19,13 +26,16 @@ function describeDeletedCampaign(parent, campaign, selectable) {
     }
     label.appendChild(document.createElement('strong')).textContent = campaign.name;
     const date = new Date(campaign.deletedAt).toLocaleString();
-    row.appendChild(document.createElement('small')).textContent =
-        t`${campaign.kind} · ${campaign.owner} · Deleted ${date} · ${campaign.chatId}`;
+    const details = row.appendChild(document.createElement('details'));
+    details.open = !selectable;
+    const summary = details.appendChild(document.createElement('summary'));
+    summary.textContent = t`${campaign.owner} · Deleted ${date} · Details`;
+    details.appendChild(document.createElement('small')).textContent = `${campaign.kind} · ${campaign.chatId}`;
     if (campaign.blocked) {
         row.appendChild(document.createElement('p')).textContent = campaign.blocked;
         return checkbox;
     }
-    const list = row.appendChild(document.createElement('ul'));
+    const list = details.appendChild(document.createElement('ul'));
     const line = text => { list.appendChild(document.createElement('li')).textContent = text; };
     line(t`${campaign.messages} messages, ${campaign.history} history records, ${campaign.redo} redo records, ${campaign.evolution} evolution records`);
     if (campaign.components.length) line(t`Campaign data — ${campaign.components.map(c => c.name).join(', ')}`);
@@ -62,10 +72,10 @@ export async function reviewWorldCleanup() {
     try {
         const campaigns = await request('chats/purge/preview');
         const { worlds, token } = await request('worldinfo/orphans/preview');
-        const body = document.createElement('div');
-        body.appendChild(document.createElement('h3')).textContent = t`Deleted campaigns`;
+        const body = cleanupList();
+        body.appendChild(document.createElement('h3')).textContent = t`Deleted campaigns (${campaigns.length})`;
         body.appendChild(document.createElement('p')).textContent = campaigns.length
-            ? t`Select deleted chats to review for permanent removal. Unselected chats stay recoverable.`
+            ? t`Select chats to review. Unselected chats stay recoverable.`
             : t`No deleted chats.`;
         const controls = campaigns.map(c => describeDeletedCampaign(body, c, true));
         body.appendChild(document.createElement('h3')).textContent = t`Worlds with a missing chat record (${worlds.length})`;
@@ -80,7 +90,7 @@ export async function reviewWorldCleanup() {
                 return false;
             },
         });
-        const review = document.createElement('div');
+        const review = cleanupList();
         const selected = campaigns.filter((c, i) => controls[i].checked);
         const orphaned = choice === 2;
         if (orphaned) {

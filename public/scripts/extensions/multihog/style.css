@@ -13578,6 +13578,61 @@ dialog.popup.rt-help-popup {
     background: color-mix(in srgb, white 10%, var(--rt-so-accent));
 }
 
+.rt-settings-popup .rt-cleanup-list {
+    max-height: min(65vh, calc(100vh - 180px));
+    max-height: min(65dvh, calc(100dvh - 180px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: 0 8px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.35;
+}
+
+.rt-settings-popup .rt-cleanup-list :is(h3, p, ul) {
+    margin: 4px 0;
+    font-size: inherit;
+}
+
+.rt-cleanup-row {
+    padding: 7px 4px;
+    border-bottom: 1px solid var(--rt-sp-border);
+}
+
+.rt-cleanup-row:has(input:checked) {
+    background: var(--rt-sp-btn-hover);
+}
+
+.rt-settings-popup .rt-cleanup-row .checkbox_label {
+    display: flex;
+    gap: 7px;
+    margin: 0;
+    font-size: inherit;
+}
+
+.rt-cleanup-row input[type="checkbox"] {
+    flex: none;
+    margin: 0;
+}
+
+.rt-settings-popup .rt-cleanup-row summary {
+    cursor: pointer;
+    color: var(--rt-sp-fg-muted);
+    font-size: 13px;
+    padding: 2px 0;
+}
+
+.rt-settings-popup .rt-cleanup-row summary:is(:hover, :focus-visible) {
+    color: var(--rt-sp-fg);
+    text-decoration: underline;
+}
+
+.rt-cleanup-row ul {
+    padding-inline-start: 18px;
+}
+
 .rt-settings-popup .popup-body,
 .rt-settings-popup .popup-content {
     background: transparent !important;
