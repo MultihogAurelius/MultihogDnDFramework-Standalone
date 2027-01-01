@@ -97,6 +97,14 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     <button type="button" class="rt-world-library-button" data-action="forum-toggle" disabled>Enable Writers’ Room</button>
                     <label>Thread <select data-forum-thread disabled></select></label>
                 </div>
+                <div class="rt-world-library-toolbar" data-forum-settings hidden>
+                    <label title="Dedicated inference gives each GM their own forum-only call before map evolution. Off uses the integrated path where forum posts ride inside map responses.">
+                        <input type="checkbox" data-forum-dedicated> Dedicated inference
+                    </label>
+                    <label title="When on, GMs are warned not to leak discussion contents into character knowledge. When off (Open), no such warning is given.">
+                        <input type="checkbox" data-forum-open-policy> Open knowledge policy
+                    </label>
+                </div>
                 <p class="rt-world-library-help" role="status" data-forum-status></p>
                 <ol class="rt-world-forum-feed" data-forum-feed></ol>
             </section>
@@ -120,7 +128,25 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const interval = host.querySelector('[data-interval]');
     const forumDisclosure = host.querySelector('[data-action="forum-disclosure"]');
     const forum = mountWorldForum(host.querySelector('[data-forum]'), expanded =>
-        forumDisclosure.setAttribute('aria-expanded', String(expanded)));
+        forumDisclosure.setAttribute('aria-expanded', String(expanded)), {
+        onSettingsChange: async ({ worldId: fid, dedicated, knowledgeBoundary }) => {
+            if (!current || fid !== simulation?.worldId) return;
+            const key = `forum-settings:${fid}:${current.revision}:${dedicated}:${knowledgeBoundary}`;
+            const args = simulationMutations.get(key, () => ({
+                worldId: fid, expectedRevision: current.revision,
+                enabled: true, dedicated, knowledgeBoundary,
+            }));
+            try {
+                await setWorldSimulationForum({ ...args, signal: lifetime.signal });
+                simulationMutations.acknowledge(key);
+            } catch (error) {
+                simulationMutations.fail(key, error);
+                report(error.message || String(error));
+            }
+            operationFences.clear();
+            await refresh();
+        },
+    });
     if (!hours.value) hours.value = '8';
     if (!interval.value) interval.value = '5';
     let library = { worldId, revision }, simulation = null, current = null, pendingAction = '', refreshing = false;
@@ -592,7 +618,14 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 if (!current || forum.worldId !== simulation?.worldId) return;
                 const enabled = !forum.enabled;
                 const key = `forum:${forum.worldId}:${current.revision}:${enabled}`;
-                const args = simulationMutations.get(key, () => ({ worldId: forum.worldId, expectedRevision: current.revision, enabled }));
+                const args = simulationMutations.get(key, () => ({
+                    worldId: forum.worldId, expectedRevision: current.revision, enabled,
+                    // Preserve current settings when toggling; defaults apply on first enable.
+                    ...(!enabled ? {} : {
+                        dedicated: forum.dedicated,
+                        knowledgeBoundary: forum.knowledgeBoundary,
+                    }),
+                }));
                 try {
                     await setWorldSimulationForum({ ...args, signal: lifetime.signal });
                     simulationMutations.acknowledge(key);

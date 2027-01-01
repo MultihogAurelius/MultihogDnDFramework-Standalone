@@ -59,7 +59,7 @@ function fixture(contested, reversed, withFourthSite = false) {
     if (withFourthSite) {
         sites.push(site('dunmail', 'Dunmail Garrison', 'A grim stone garrison on the western road, its courtyard drilled smooth by endless marching.',
             'Drill instructor', 'Runs the garrison like basic training. Believes discipline solves everything.',
-            { bearing: 'W', km: 10 }));
+            { bearing: 'W', km: 12 }));
     }
     if (reversed) sites.reverse();
     const routes = [
@@ -67,8 +67,8 @@ function fixture(contested, reversed, withFourthSite = false) {
         { from: 'brackenford', to: 'blackwood', fromAreaId: 'approach', toAreaId: 'approach', name: 'Ridge Road', km: 8, known: true },
     ];
     if (withFourthSite) {
-        routes.push({ from: 'brackenford', to: 'dunmail', fromAreaId: 'approach', toAreaId: 'approach', name: 'West Road', km: 10, known: true });
-        routes.push({ from: 'blackwood', to: 'dunmail', fromAreaId: 'approach', toAreaId: 'approach', name: 'Garrison Track', km: 7, known: true });
+        routes.push({ from: 'brackenford', to: 'dunmail', fromAreaId: 'approach', toAreaId: 'approach', name: 'West Road', km: 16, known: true });
+        routes.push({ from: 'blackwood', to: 'dunmail', fromAreaId: 'approach', toAreaId: 'approach', name: 'Garrison Track', km: 18, known: true });
     }
     const world = scenarioPackageToLibraryWorld({
         format: 'multihog-world', version: 1, title: 'The Bracken Ford', time: 'Day 2, 00:00',

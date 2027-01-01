@@ -75,8 +75,12 @@ export function getWorldSimulationStatus(worldId, expectedRevision, { includeCha
     return request('simulation/status', { worldId, expectedRevision, includeChart }, options);
 }
 
-export function setWorldSimulationForum({ worldId, expectedRevision, enabled, mutationId = generateUuid(), ...options }) {
-    return request('simulation/forum', { worldId, expectedRevision, enabled, mutationId }, options);
+export function setWorldSimulationForum({ worldId, expectedRevision, enabled, knowledgeBoundary, dedicated, mutationId = generateUuid(), ...options }) {
+    return request('simulation/forum', {
+        worldId, expectedRevision, enabled, mutationId,
+        ...(knowledgeBoundary !== undefined ? { knowledgeBoundary } : {}),
+        ...(dedicated !== undefined ? { dedicated } : {}),
+    }, options);
 }
 
 export function advanceWorldSimulation({ worldId, expectedRevision, profileId, expectedProfileRevision,

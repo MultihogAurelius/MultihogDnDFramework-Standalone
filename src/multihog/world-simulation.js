@@ -196,6 +196,8 @@ export class WorldSimulationRuntime {
             const floor = Math.max(0, sequence - FORUM_RETAINED_POSTS);
             const reset = after === null || after < floor || after > sequence;
             return { enabled: Boolean(board?.enabled), sequence, floor, reset,
+                knowledgeBoundary: board?.knowledge_boundary !== 0,
+                dedicated: Boolean(board?.dedicated),
                 posts: readForumPosts(this.database, id, reset ? 0 : after) };
         });
     }

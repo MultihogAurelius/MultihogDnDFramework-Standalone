@@ -1,11 +1,15 @@
 /** Mount the private board on explicit disclosure; keep its stream separate from tick status. */
-export function mountWorldForum(section, setExpanded) {
+export function mountWorldForum(section, setExpanded, { onSettingsChange } = {}) {
     const filter = section.querySelector('[data-forum-thread]');
     const feed = section.querySelector('[data-forum-feed]');
     const status = section.querySelector('[data-forum-status]');
     const toggle = section.querySelector('[data-action="forum-toggle"]');
+    const settings = section.querySelector('[data-forum-settings]');
+    const dedicatedBox = section.querySelector('[data-forum-dedicated]');
+    const openPolicyBox = section.querySelector('[data-forum-open-policy]');
     const posts = new Map();
     let enabled = false, ready = false, busy = false, connected = false;
+    let dedicated = false, knowledgeBoundary = true;
     let source = null, worldId = '', frame = 0;
 
     function paint() {
@@ -23,6 +27,11 @@ export function mountWorldForum(section, setExpanded) {
         filter.disabled = !threads.size;
         toggle.disabled = busy || !connected || !ready;
         toggle.textContent = enabled ? 'Disable Writers’ Room' : 'Enable Writers’ Room';
+        if (settings) {
+            settings.hidden = !enabled;
+            if (dedicatedBox) { dedicatedBox.checked = dedicated; dedicatedBox.disabled = busy || !connected || !ready; }
+            if (openPolicyBox) { openPolicyBox.checked = !knowledgeBoundary; openPolicyBox.disabled = busy || !connected || !ready; }
+        }
         status.textContent = !connected ? (ready ? 'Reconnecting…' : 'Connecting to the Writers’ Room…')
             : !enabled ? 'Writers’ Room is disabled for this world.'
                 : posts.size ? '' : 'No posts yet. Advance the world to give its site GMs a turn.';
@@ -75,6 +84,8 @@ export function mountWorldForum(section, setExpanded) {
             for (const post of update.posts) posts.set(post.sequence, post);
             ready = connected = true;
             enabled = update.enabled;
+            dedicated = Boolean(update.dedicated);
+            knowledgeBoundary = update.knowledgeBoundary !== false;
             schedulePaint();
         });
         stream.addEventListener('forum-unavailable', () => {
@@ -90,13 +101,32 @@ export function mountWorldForum(section, setExpanded) {
     }
 
     filter.addEventListener('change', schedulePaint);
+
+    function emitSettingsChange() {
+        if (!enabled || !worldId) return;
+        onSettingsChange?.({
+            worldId,
+            dedicated: Boolean(dedicatedBox?.checked),
+            knowledgeBoundary: !openPolicyBox?.checked,
+        });
+    }
+
+    dedicatedBox?.addEventListener('change', emitSettingsChange);
+    openPolicyBox?.addEventListener('change', emitSettingsChange);
+
     return {
         open, close,
         get worldId() { return worldId; },
         get enabled() { return enabled; },
+        get dedicated() { return dedicated; },
+        get knowledgeBoundary() { return knowledgeBoundary; },
         updateBusy(value) {
             busy = value;
-            if (source) toggle.disabled = busy || !connected || !ready;
+            if (source) {
+                toggle.disabled = busy || !connected || !ready;
+                if (dedicatedBox) dedicatedBox.disabled = busy || !connected || !ready;
+                if (openPolicyBox) openPolicyBox.disabled = busy || !connected || !ready;
+            }
         },
     };
 }

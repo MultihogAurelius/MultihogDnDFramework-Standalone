@@ -296,8 +296,12 @@ router.get('/worlds/simulation/stream', (request, response) => {
 
 router.post('/worlds/simulation/forum', (request, response) => {
     try {
-        const { worldId, expectedRevision, mutationId, enabled } = request.body || {};
-        response.set('Cache-Control', 'no-store').json(simulationRuntimeFor(request).setForum({ worldId, expectedRevision, mutationId, enabled }));
+        const { worldId, expectedRevision, mutationId, enabled, knowledgeBoundary, dedicated } = request.body || {};
+        response.set('Cache-Control', 'no-store').json(simulationRuntimeFor(request).setForum({
+            worldId, expectedRevision, mutationId, enabled,
+            ...(knowledgeBoundary !== undefined ? { knowledgeBoundary: Boolean(knowledgeBoundary) } : {}),
+            ...(dedicated !== undefined ? { dedicated: Boolean(dedicated) } : {}),
+        }));
     } catch (error) { sendError(response, error); }
 });
 

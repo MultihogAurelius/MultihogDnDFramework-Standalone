@@ -103,8 +103,19 @@ test('the Writers’ Room streams committed posts, resumes by sequence, and enfo
             { worldId, expectedRevision: revision, mutationId: 'forum-on', enabled: true })).toMatchObject({ status: 200 });
         expect(await nextFrame()).toMatchObject({ id: '0', data: { enabled: true, posts: [] } });
 
+        // Verify dedicated + knowledgeBoundary flags flow through the endpoint
+        expect(await postTo(server)('worlds/simulation/forum',
+            { worldId, expectedRevision: revision + 1, mutationId: 'forum-dedicated', enabled: true,
+                dedicated: true, knowledgeBoundary: false })).toMatchObject({ status: 200 });
+        expect(await nextFrame()).toMatchObject({ id: '0', data: { enabled: true, dedicated: true, knowledgeBoundary: false, posts: [] } });
+        // Reset back to defaults for the rest of the test
+        expect(await postTo(server)('worlds/simulation/forum',
+            { worldId, expectedRevision: revision + 2, mutationId: 'forum-reset', enabled: true,
+                dedicated: false, knowledgeBoundary: true })).toMatchObject({ status: 200 });
+        expect(await nextFrame()).toMatchObject({ id: '0', data: { enabled: true, dedicated: false, knowledgeBoundary: true, posts: [] } });
+
         const site = lore.listMaps({ scopeId: worldId })[0];
-        const queued = runtime.queueTick({ worldId, expectedRevision: revision + 1, mutationId: 'forum-tick',
+        const queued = runtime.queueTick({ worldId, expectedRevision: revision + 3, mutationId: 'forum-tick',
             profileId: profile.id, expectedProfileRevision: profile.revision, options: { siteIds: [site.entryId], advanceMinutes: 60 } });
         const pitch = 'Could the roads close before sunset?';
         const provider = { async *dispatch() {
@@ -120,7 +131,7 @@ test('the Writers’ Room streams committed posts, resumes by sequence, and enfo
         const resumedReader = reconnected.body.pipeThrough(new TextDecoderStream()).getReader();
         const nextResumed = forumEventReader(resumedReader);
         expect(await nextResumed()).toMatchObject({ id: '1', data: { enabled: true, reset: false, posts: [] } });
-        const disable = { worldId, expectedRevision: revision + 2, mutationId: 'forum-off', enabled: false };
+        const disable = { worldId, expectedRevision: revision + 4, mutationId: 'forum-off', enabled: false };
         expect(await postTo(server)('worlds/simulation/forum', { ...disable, expectedRevision: revision })).toMatchObject({ status: 409 });
         expect(await postTo(server)('worlds/simulation/forum', disable)).toMatchObject({ status: 200 });
         expect(await nextResumed()).toMatchObject({ id: '1', data: { enabled: false, reset: false, posts: [] } });
