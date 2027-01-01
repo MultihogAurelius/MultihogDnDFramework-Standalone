@@ -1179,6 +1179,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 profile,
                 knowledgeBoundary: forumBoard.knowledge_boundary !== 0,
                 notify: (id) => repository.notifyForumPublished?.(id),
+                personas: testHooks?.personas || null,
             });
         } catch (discussionError) {
             // Discussion failure must not block map evolution.

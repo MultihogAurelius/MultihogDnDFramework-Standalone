@@ -15,16 +15,24 @@ const { values: args } = parseArgs({ options: {
     cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
     'no-boundary': { type: 'boolean' }, dedicated: { type: 'boolean' },
     ticks: { type: 'string' }, 'advance-minutes': { type: 'string' },
-    'capture-errors': { type: 'boolean' },
+    'capture-errors': { type: 'boolean' }, personas: { type: 'boolean' },
 } });
 const cases = ['baseline_quiet', 'baseline_contested', 'room_quiet', 'room_contested', 'room_reversed', 'room_interrupted', 'room_rollback'];
+
+// Celebrity persona map for --personas flag. Maps site names to character descriptions.
+const CELEBRITY_PERSONAS = {
+    'Brackenford': 'Michael Jackson, the legendary pop singer. Speak in his signature soft, high-pitched voice with occasional "hee-hee" and "shamone". You are gentle, artistic, and deeply concerned with harmony and making the world a better place. You gesture emotionally and reference music, dance, and healing.',
+    'Sunken Barrow': 'Triple H (Hunter Hearst Helmsley), the WWE wrestling superstar known as "The Game". Speak with confident, aggressive wrestling promo energy. Reference "the Game", championship mentality, and dominating opponents. You are calculating, intense, and always positioning for power.',
+    'Blackwood Camp': 'Skeletor, the evil warlord from He-Man and the Masters of the Universe. Speak in his theatrical, menacing tone. Reference "the power of Grayskull", your skull face, and your eternal hatred of He-Man. You are dramatic, scheming, and prone to evil laughter. Despite your villainy, you are oddly competent at negotiations.',
+    'Dunmail Garrison': 'Gunnery Sergeant Hartman from Full Metal Jacket. You are a brutal, loud, abusive drill sergeant. You scream at recruits, use creative insults, and demand perfection. Your cadences are legendary. You refer to everyone as "maggot", "pile", or "worm". You are somehow in charge of a settlement and treat governing like basic training.'
+};
 if (args.help) {
-    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary] [--dedicated] [--ticks <n>] [--advance-minutes <n>]`);
+    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary] [--dedicated] [--ticks <n>] [--advance-minutes <n>] [--capture-errors] [--personas]`);
 } else {
     await main();
 }
 
-function fixture(contested, reversed) {
+function fixture(contested, reversed, withFourthSite = false) {
     function site(id, name, geometry, resident, motive, extra = {}) {
         return { id, name, premise: geometry, state: 'known', ...extra,
             map: { version: 3, kind: 'SETTLEMENT', site: name, areas: [
@@ -48,15 +56,24 @@ function fixture(contested, reversed) {
                 : 'Wants to reopen trade along the river and has offered to exchange labor for grain.',
             { bearing: 'N', km: 8 }),
     ];
+    if (withFourthSite) {
+        sites.push(site('dunmail', 'Dunmail Garrison', 'A grim stone garrison on the western road, its courtyard drilled smooth by endless marching.',
+            'Drill instructor', 'Runs the garrison like basic training. Believes discipline solves everything.',
+            { bearing: 'W', km: 10 }));
+    }
     if (reversed) sites.reverse();
+    const routes = [
+        { from: 'brackenford', to: 'barrow', fromAreaId: 'approach', toAreaId: 'approach', name: 'Barrow Track', km: 6, known: true },
+        { from: 'brackenford', to: 'blackwood', fromAreaId: 'approach', toAreaId: 'approach', name: 'Ridge Road', km: 8, known: true },
+    ];
+    if (withFourthSite) {
+        routes.push({ from: 'brackenford', to: 'dunmail', fromAreaId: 'approach', toAreaId: 'approach', name: 'West Road', km: 10, known: true });
+        routes.push({ from: 'blackwood', to: 'dunmail', fromAreaId: 'approach', toAreaId: 'approach', name: 'Garrison Track', km: 7, known: true });
+    }
     const world = scenarioPackageToLibraryWorld({
         format: 'multihog-world', version: 1, title: 'The Bracken Ford', time: 'Day 2, 00:00',
-        premise: 'Three settlements share roads along a rising river. Each has its own interests.',
-        territory: 'The River Reach', sites,
-        routes: [
-            { from: 'brackenford', to: 'barrow', fromAreaId: 'approach', toAreaId: 'approach', name: 'Barrow Track', km: 6, known: true },
-            { from: 'brackenford', to: 'blackwood', fromAreaId: 'approach', toAreaId: 'approach', name: 'Ridge Road', km: 8, known: true },
-        ],
+        premise: withFourthSite ? 'Four settlements share roads along a rising river. Each has its own interests.' : 'Three settlements share roads along a rising river. Each has its own interests.',
+        territory: 'The River Reach', sites, routes,
     }, { id: crypto.randomUUID(), worldId: crypto.randomUUID() });
     world.simulation.campaignConfig.mapEvolutionCurveballs = { ...MAP_EVOLUTION_CURVEBALL_DEFAULTS, enabled: false };
     return world;
@@ -117,7 +134,7 @@ async function main() {
                 const testHooks = {};
                 const runtimeOptions = { database, app, lore, repository, testHooks };
                 let runtime = new WorldSimulationRuntime(runtimeOptions);
-                const world = fixture(name !== 'baseline_quiet' && name !== 'room_quiet', name === 'room_reversed');
+                const world = fixture(name !== 'baseline_quiet' && name !== 'room_quiet', name === 'room_reversed', Boolean(args.personas));
                 const saved = importWorldLibrary(app, world, { mutationId: 'forum-fixture' });
                 const launch = suffix => runtime.create({ libraryWorldId: saved.world.id,
                     expectedLibraryRevision: saved.world.revision, mutationId: `start-${suffix}` });
@@ -217,7 +234,8 @@ async function main() {
                         }
                     } };
                     const execute = () => runWorldSimulationTick({ runtime, worldId, ...queued,
-                        coordinator: { provider, readSecret: () => '' },
+                        coordinator: { provider, readSecret: () => '',
+                            testHooks: args.personas ? { personas: CELEBRITY_PERSONAS } : {}, },
                         captureOriginalError: Boolean(args['capture-errors']) });
                     let result = await execute();
                     if (interrupted) {

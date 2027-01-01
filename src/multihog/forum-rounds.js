@@ -212,7 +212,7 @@ export function readDiscussionForEvolution(database, worldId, cutoff) {
  */
 export async function runDiscussionRound({
     database, worldId, worldMinutes, worldTimeLabel, worldRevision,
-    sites, provider, profile, knowledgeBoundary = true, signal, notify,
+    sites, provider, profile, knowledgeBoundary = true, signal, notify, personas = null,
 }) {
     const board = forumState(database, worldId);
     if (!board?.enabled || !board.dedicated) return null;
@@ -242,7 +242,8 @@ export async function runDiscussionRound({
                 siteBriefing: site.briefing || `${siteName}: ${site.premise || 'No additional context.'}`,
             });
 
-            const systemPrompt = buildForumRoundSystemPrompt({ siteName, knowledgeBoundary });
+            const persona = personas?.[siteId] || personas?.[siteName] || null;
+            const systemPrompt = buildForumRoundSystemPrompt({ siteName, knowledgeBoundary, persona });
             const userMessage = buildForumRoundUserMessage({
                 siteBriefing: context.siteBriefing,
                 ownPosts: context.ownPosts,
