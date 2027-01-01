@@ -99,13 +99,16 @@ ${backlog.truncated ? '(Only the most recent bounded portion of the trajectory i
 }
 
 function formatFailure(errors) {
-    return JSON.stringify({
-        ok: false,
-        retryable: true,
-        code: errors?.[0]?.code || 'INVALID_MAP_TRANSACTION',
-        errors: errors || [],
-        hint: 'Correct only the rejected fields and retry with the same operation_id. Nothing from the rejected commit was written.',
-    }, null, 2);
+    const list = Array.isArray(errors) ? errors : [];
+    const lines = list.map(error => {
+        const received = error.received != null ? ` (received: ${JSON.stringify(error.received)})` : '';
+        const allowed = Array.isArray(error.allowed) && error.allowed.length
+            ? ` Allowed: ${error.allowed.join(', ')}.`
+            : '';
+        const hint = error.hint ? ` ${error.hint}` : '';
+        return `- ${error.path || '$'}: ${error.code}${received}.${allowed}${hint}`;
+    });
+    return `The following ${list.length} error(s) were found:\n${lines.join('\n')}\n\nCorrect only the rejected fields and retry with the same operation_id. Nothing from the rejected commit was written.`;
 }
 
 function kindPolicy(kind) {
@@ -255,7 +258,7 @@ Requested site: ${site.siteRoot}
 VALIDATION ERRORS
 ${formatFailure(errors)}
 
-Field reminder: Every operation MUST include "evidence": "EVOLVED" and a short cause (one brief sentence, ~25 words). Use "thread_status" (never "thread"). DEAD/DESTROYED also needs actor ("party", an asset id, or a short off-map name). Packs are one GROUP with count (2-99), not many singleton CREATUREs. SET_ASSET count for attrition. MOVE_ASSET uses "to", optional "from", and optional "detail" (update "detail" if it still names the old area), never "location". SET_CONNECTION uses "from", "to", "state", and "detail" (never "asset_id", "connection_id", or "direction"). SET_AREA uses "area_id" (never "asset_id") and "geometry_append" (array of strings). On SUBDUNGEON/SUBINTERIOR gateways, only "detail" (and "knowledge") may change — never "state". ADD_ASSET uses "location" for the destination area. DEPART_ASSET uses "evidence": "EVOLVED", "asset_id", "route_id", "to_site", "travel_minutes" (integer 1-525600 for overland routes; 0-525600 for HOSTED GATEWAY), optional "travel_posture" ("conspicuous" | "normal" | "cautious" | "evasive"), "purpose", and "cause" (no "state" or "detail").${clashBlock}
+Field reminder: Every operation MUST include "evidence": "EVOLVED" and a short cause (one brief sentence, ~25 words). Use "thread_status" (never "thread"). DEAD/DESTROYED also needs actor ("party", an asset id, or a short off-map name). Packs are one GROUP with count (2-99), not many singleton CREATUREs. SET_ASSET count for attrition. MOVE_ASSET uses "to", optional "from", and optional "detail" (update "detail" if it still names the old area), never "location". SET_CONNECTION uses "from", "to", "state", and "detail" (never "asset_id", "connection_id", or "direction"). SET_AREA uses "area_id" (never "asset_id") and "geometry_append" (array of strings). On SUBDUNGEON/SUBINTERIOR gateways, only "detail" (and "knowledge") may change — never "state". ADD_ASSET uses "location" for the destination area. DEPART_ASSET uses "evidence": "EVOLVED", "asset_id", "route_id", "to_site" (the exact ID from OUTGOING ROUTES, e.g. "LOC:3" — never a site name), "travel_minutes" (integer 1-525600 for overland routes; 0-525600 for HOSTED GATEWAY), optional "travel_posture" ("conspicuous" | "normal" | "cautious" | "evasive"), "purpose", and "cause" (no "state" or "detail"). After DEPART_ASSET the asset is gone from this map — do not reference it in any later operation. Output valid JSON with no duplicate keys.${clashBlock}
 
 PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
 ${String(priorOutput || '').slice(0, 1000)}
