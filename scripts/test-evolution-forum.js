@@ -15,6 +15,7 @@ const { values: args } = parseArgs({ options: {
     cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
     'no-boundary': { type: 'boolean' }, dedicated: { type: 'boolean' },
     ticks: { type: 'string' }, 'advance-minutes': { type: 'string' },
+    'capture-errors': { type: 'boolean' },
 } });
 const cases = ['baseline_quiet', 'baseline_contested', 'room_quiet', 'room_contested', 'room_reversed', 'room_interrupted', 'room_rollback'];
 if (args.help) {
@@ -216,7 +217,8 @@ async function main() {
                         }
                     } };
                     const execute = () => runWorldSimulationTick({ runtime, worldId, ...queued,
-                        coordinator: { provider, readSecret: () => '' } });
+                        coordinator: { provider, readSecret: () => '' },
+                        captureOriginalError: Boolean(args['capture-errors']) });
                     let result = await execute();
                     if (interrupted) {
                         assert.equal(result.run.status, 'streaming');

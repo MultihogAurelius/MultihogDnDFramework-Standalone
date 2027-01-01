@@ -1,14 +1,25 @@
 import { executeMapEvolutionJob, MAP_EVOLUTION_LEASE_MS } from './map-evolution-executor.js';
 import { MultihogStateError } from './errors.js';
 
-function workerError(error) {
+function workerError(error, captureOriginal = false) {
     if (error instanceof MultihogStateError) return { code: error.code, message: error.message, details: error.details };
-    return { code: 'MAP_EVOLUTION_EXECUTION_FAILED', message: 'The independent world tick failed unexpectedly.' };
+    const fallback = { code: 'MAP_EVOLUTION_EXECUTION_FAILED', message: 'The independent world tick failed unexpectedly.' };
+    if (captureOriginal) {
+        // Private dyno telemetry: capture the original exception for diagnosis.
+        // Never enabled in production — may contain sensitive paths or data.
+        fallback.originalError = {
+            name: error?.name || 'Unknown',
+            message: String(error?.message || error).slice(0, 500),
+            stack: String(error?.stack || '').split('\n').slice(0, 10).join('\n'),
+            code: error?.code,
+        };
+    }
+    return fallback;
 }
 
 /** Execute one claimed production World Evolution job with chats = null. */
 export async function runWorldSimulationTick({ runtime, coordinator, worldId, jobId = null, runId = null,
-    provider: suppliedProvider = null, signal } = {}) {
+    provider: suppliedProvider = null, signal, captureOriginalError = false } = {}) {
     let requestedRun = null;
     if (runId) {
         requestedRun = runtime.getGenerationRun(runId);
@@ -86,7 +97,7 @@ export async function runWorldSimulationTick({ runtime, coordinator, worldId, jo
         });
     } catch (error) {
         if (!controller.signal.aborted) {
-            try { runtime.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: workerError(error) }); } catch (completionError) {
+            try { runtime.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: workerError(error, captureOriginalError) }); } catch (completionError) {
                 if (completionError.code !== 'GENERATION_JOB_LEASE_CONFLICT') throw completionError;
             }
         }
