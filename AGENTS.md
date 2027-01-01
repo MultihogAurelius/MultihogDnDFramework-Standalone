@@ -144,6 +144,8 @@ Infer the target from the request, current change and feature docs. State the be
 
 ### Choose the entry point
 
+**Keep this inventory current.** Whenever you add, rename, move, retire or change how a simulation harness is used, update this table, affected examples and linked docs in the same commit. Before committing, compare the table with the runnable simulation scripts in [scripts/](scripts/), including entry points outside the `test-*-prompt.js` naming pattern. Verify each affected link, flag and default against the script. Keep proposed harnesses separate until they run.
+
 Run from the root with Node 24.12 or later within 24.x. Inspect the script's argument parser and case registry for defaults, fixture requirements, provider and output location. Some defaults run entire suites.
 
 | Simulation question | Script | Save syntax |
