@@ -184,7 +184,7 @@ Edric is included in forty. Aggregate recorded experience deterministically from
 
 ## 9. Staged delivery and dynos
 
-**Current handoff.** Stage 0 is next. Stages 1–8 and their scenarios are proposed. Extend [Transit](../scripts/test-transit-prompt.js) through its production executor and disposable repositories. Its existing progression cases concern world progression and do not certify individual XP. Register new cases and flags in [AGENTS.md](../AGENTS.md) as they become runnable. Do not combine feature changes in one experiment.
+**Current handoff.** Build the [Map Evolution Forum](map-evolution-forum.md) first. Resume this plan at stage 0 with the forum off. Stages 1–8 and their scenarios are proposed. Extend [Transit](../scripts/test-transit-prompt.js) through its production executor and disposable repositories. Its existing progression cases concern world progression and do not certify individual XP. Register new cases and flags in [AGENTS.md](../AGENTS.md) as they become runnable. Do not combine feature changes in one experiment.
 
 ### 0. Establish the baseline
 

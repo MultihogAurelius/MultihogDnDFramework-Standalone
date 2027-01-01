@@ -12,7 +12,9 @@ Pass questions directly to the contributor to answer personally. Never silently 
 
 ## Design philosophy
 
-**Primary next engineering priority.** Consult [Spatial authority and the Cathedral of Ash benchmark](docs/spatial-authority-and-dungeon-benchmark.md) before changing Narrator map access, occupancy, footer authority or spatial evaluation. The default Diablo Bootleg campaign is the end-to-end benchmark. The plan distinguishes proposed work from shipped behavior.
+**Next simulation priority.** Build the [Map Evolution Forum](docs/map-evolution-forum.md) first, starting with the three-site baseline and watchable Writers’ Room. Consult it before changing cross-site GM communication, faction dispatches or forum visibility. The forum is proposed and independent of World Currents.
+
+**Spatial work.** Consult [Spatial authority and the Cathedral of Ash benchmark](docs/spatial-authority-and-dungeon-benchmark.md) before changing Narrator map access, occupancy, footer authority or spatial evaluation. The default Diablo Bootleg campaign is the end-to-end benchmark. The plan distinguishes proposed work from shipped behavior.
 
 Use the [spatial implementation handoff](docs/spatial-authority-and-dungeon-benchmark.md#implementation-progress-and-handoff) to resume the next slice with the current evidence and pending checks. Its [file map](docs/spatial-authority-and-dungeon-benchmark.md#files-for-the-next-slice) points to committed occupancy, reconciliation, shadow judgment, Narrator previews, prompt guidance, and benchmark coverage.
 
