@@ -13,10 +13,11 @@ const { values: args } = parseArgs({ options: {
     'dry-run': { type: 'boolean' }, case: { type: 'string' }, 'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
     model: { type: 'string' }, runs: { type: 'string', default: '1' }, retries: { type: 'string', default: '1' },
     cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
+    'no-boundary': { type: 'boolean' },
 } });
 const cases = ['baseline_quiet', 'baseline_contested', 'room_quiet', 'room_contested', 'room_reversed', 'room_interrupted', 'room_rollback'];
 if (args.help) {
-    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>]`);
+    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary]`);
 } else {
     await main();
 }
@@ -119,7 +120,9 @@ async function main() {
                 const live = createProviderDispatcher({ readSecret: () => '', logProviderTraffic: false });
                 trace.fixture = world;
                 trace.mode = scripted ? 'scripted' : 'live';
-                if (room) runtime.setForum({ worldId, expectedRevision: simulation.revision, mutationId: 'enable', enabled: true });
+                trace.boundary = args['no-boundary'] ? 'open' : 'bounded';
+                if (room) runtime.setForum({ worldId, expectedRevision: simulation.revision, mutationId: 'enable', enabled: true,
+                    knowledgeBoundary: !args['no-boundary'] });
                 const notifications = [];
                 const unsubscribe = runtime.subscribeForum(worldId, () => notifications.push(runtime.readForum(worldId).sequence));
                 const rootText = 'Could the old graveyard become neutral ground for the winter?';
@@ -249,7 +252,7 @@ async function main() {
                 fs.rmSync(root, { recursive: true, force: true });
             }
             results.push(trace);
-            console.log(JSON.stringify({ case: name, run, mode: trace.mode, passed: trace.passed,
+            console.log(JSON.stringify({ case: name, run, mode: trace.mode, boundary: trace.boundary, passed: trace.passed,
                 calls: trace.ticks.map(tick => tick.calls.length),
                 offered: trace.ticks.map(tick => tick.calls.reduce((sum, call) => sum + call.offered, 0)),
                 tickStatuses: trace.ticks.map(tick => tick.run?.status),

@@ -439,6 +439,7 @@ export function ensureMultihogSchema(database) {
         CREATE TABLE IF NOT EXISTS multihog_evolution_forums (
             world_id TEXT PRIMARY KEY REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
             enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            knowledge_boundary INTEGER NOT NULL DEFAULT 1 CHECK (knowledge_boundary IN (0, 1)),
             sequence INTEGER NOT NULL DEFAULT 0,
             pinned_job TEXT,
             cutoff INTEGER NOT NULL DEFAULT 0,
@@ -561,6 +562,18 @@ export function ensureMultihogSchema(database) {
                 ALTER TABLE multihog_bench_timers ADD COLUMN trigger_duration INTEGER NOT NULL DEFAULT 0 CHECK (trigger_duration >= 0);
             `);
             backfillBenchReturnTimes(database);
+            if (ownTx) database.exec('COMMIT');
+        } catch (error) {
+            if (ownTx) database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+    const forumColumns = new Set(database.prepare('PRAGMA table_info(multihog_evolution_forums)').all().map(row => row.name));
+    if (!forumColumns.has('knowledge_boundary')) {
+        const ownTx = !database.isTransaction;
+        if (ownTx) database.exec('BEGIN IMMEDIATE');
+        try {
+            database.exec(`ALTER TABLE multihog_evolution_forums ADD COLUMN knowledge_boundary INTEGER NOT NULL DEFAULT 1 CHECK (knowledge_boundary IN (0, 1))`);
             if (ownTx) database.exec('COMMIT');
         } catch (error) {
             if (ownTx) database.exec('ROLLBACK');

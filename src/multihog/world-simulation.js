@@ -217,23 +217,28 @@ export class WorldSimulationRuntime {
         }
     }
 
-    setForum({ worldId, expectedRevision, mutationId, enabled }) {
+    setForum({ worldId, expectedRevision, mutationId, enabled, knowledgeBoundary = true }) {
         const id = requiredWorldId(worldId);
         requiredRevision(expectedRevision);
         if (typeof enabled !== 'boolean') throw new MultihogStateError('Choose whether to enable the Writers’ Room.', 'INVALID_FORUM_SETTING', 400);
-        const result = this.#mutation(mutationId, { action: 'world.simulation.forum', worldId: id, expectedRevision, enabled }, () => {
+        if (typeof knowledgeBoundary !== 'boolean') throw new MultihogStateError('Choose whether to enforce the knowledge boundary.', 'INVALID_FORUM_SETTING', 400);
+        const result = this.#mutation(mutationId, { action: 'world.simulation.forum', worldId: id, expectedRevision, enabled, knowledgeBoundary }, () => {
             const world = worldRow(this.database, id);
             if (world.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, world.revision);
             const active = this.database.prepare(`SELECT 1 FROM multihog_world_generation_runs
                 WHERE world_id = ? AND status IN ('queued', 'streaming') LIMIT 1`).get(id);
             if (active) throw new MultihogStateError('Wait for the tick to finish before changing the Writers’ Room.',
                 'WORLD_SIMULATION_IN_PROGRESS', 409);
-            if (enabled === this.forumEnabled(id)) return { enabled, revision: world.revision };
+            const current = forumState(this.database, id);
+            if (enabled === this.forumEnabled(id) && Number(knowledgeBoundary) === (current?.knowledge_boundary ?? 1)) {
+                return { enabled, knowledgeBoundary, revision: world.revision };
+            }
             const now = Date.now();
-            this.database.prepare(`INSERT INTO multihog_evolution_forums (world_id, enabled) VALUES (?, ?)
-                ON CONFLICT(world_id) DO UPDATE SET enabled = excluded.enabled, pinned_job = NULL`).run(id, Number(enabled));
+            this.database.prepare(`INSERT INTO multihog_evolution_forums (world_id, enabled, knowledge_boundary) VALUES (?, ?, ?)
+                ON CONFLICT(world_id) DO UPDATE SET enabled = excluded.enabled, knowledge_boundary = excluded.knowledge_boundary, pinned_job = NULL`)
+                .run(id, Number(enabled), Number(knowledgeBoundary));
             this.database.prepare('UPDATE multihog_world_simulations SET revision = revision + 1, updated_at = ? WHERE id = ?').run(now, id);
-            return { enabled, revision: world.revision + 1 };
+            return { enabled, knowledgeBoundary, revision: world.revision + 1 };
         });
         this.#notifyForum(id);
         return result;

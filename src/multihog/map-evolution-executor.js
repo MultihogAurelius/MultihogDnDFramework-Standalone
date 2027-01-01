@@ -12,8 +12,8 @@ import {
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
-import { EVOLUTION_FORUM_PROMPT } from '../../public/scripts/multihog/evolution-forum-prompt.js';
-import { forumContribution, forumInbox, readPinnedForum } from './evolution-forum.js';
+import { EVOLUTION_FORUM_PROMPT, EVOLUTION_FORUM_PROMPT_OPEN } from '../../public/scripts/multihog/evolution-forum-prompt.js';
+import { forumContribution, forumInbox, forumState, readPinnedForum } from './evolution-forum.js';
 import {
     appendEvolutionBacklogEntry,
     appendEvolutionThreads,
@@ -338,6 +338,9 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
     const worldMode = Boolean(run.worldId);
     const pinnedForum = worldMode && !manual?.instruction ? readPinnedForum(repository.database, run.worldId, job.id) : null;
+    const forumBoundary = worldMode && pinnedForum
+        ? (forumState(repository.database, run.worldId)?.knowledge_boundary ?? 1) !== 0
+        : true;
     const forumPasses = [];
     const scopeId = String(settings.lorebookScopeId || run.worldId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued map scope is unavailable.', 'MAP_SCOPE_CONFLICT', 409);
@@ -921,7 +924,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     : String(settings.mapEvolutionAuthorityContractPrompt || '').trim(),
             ].filter(Boolean).join('\n\n'));
         const authorSystemContent = worldMode ? `${baseSystemContent}\n\nAUTHOR-ONLY WORLD SIMULATION: There is no player, party, current location, combat bubble, or chat history. Do not create player or party assets, do not use player chronicles, and evolve only world-owned map state.` : baseSystemContent;
-        const systemContent = inbox ? `${authorSystemContent}\n\n${EVOLUTION_FORUM_PROMPT}` : authorSystemContent;
+        const forumPrompt = forumBoundary ? EVOLUTION_FORUM_PROMPT : EVOLUTION_FORUM_PROMPT_OPEN;
+        const systemContent = inbox ? `${authorSystemContent}\n\n${forumPrompt}` : authorSystemContent;
         for (let attempt = 0; attempt < 3; attempt++) {
             skippedFrozen = [];
             const raw = await runResolveClashLoop({
