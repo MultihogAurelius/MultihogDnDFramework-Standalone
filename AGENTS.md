@@ -32,7 +32,7 @@ Before hardcoding a gameplay decision, ask whether a smarter model could handle 
 
 **Use the CLI dyno only for simulation-layer runtime verification.** Use it to examine world state evolution, simulation depth, causal behavior, and agent behavior over time. Do not use dynos to test UI elements, workflows, layout, or interaction feel. The only permitted browser check is to load the page and read the console for startup errors. This check is optional. Never interact with the UI, manually or through automation. Do not click buttons, type, scroll, navigate through workflows, take screenshots, or inspect layouts. A clean console establishes only that no startup errors were observed.
 
-Ask the user on a case-by-case basis whether they want a simulation feature tested in the CLI dyno. When they opt in, use it to reproduce simulation behaviors and assess whether the world develops coherent, persistent, and sufficiently deep outcomes. Extend the harness when a repeatable simulation scenario is missing. If local inference is unavailable, run dry runs and offline checks. Keep running the automated validation suites below.
+Follow the [dyno playbook](#simulation-telemetry-harnesses-local-dyno). A direct request to run a dyno, gather simulation telemetry or perform adversarial simulation QA already authorizes local runs for that task. For ordinary feature work, ask case by case before adding live dyno testing. Keep running the automated validation suites below.
 
 ## Where to work
 
@@ -133,7 +133,31 @@ Before committing, check that intended tests pass, run `git diff --check`, and i
 
 ## Simulation Telemetry Harnesses (Local Dyno)
 
-Use headless CLI harnesses in `scripts/test-*-prompt.js` only to evaluate behavior in the simulation layer: how the world changes over time, whether agents behave coherently, and whether causes produce durable and inspectable consequences. Extend the existing harness for the simulation area (e.g. `scripts/test-spatial-prompt.js`) and keep offline contract/mock tests in `tests/`. UI controls, screens, layout, and other presentation behavior are outside dyno scope.
+### Start from the request
+
+Infer the target from the request, current change and feature docs. State the behavior under test and what observation would disprove it. Choose the harness, fixtures and metrics yourself.
+
+- **Make a dyno.** Extend the closest production path below with named, repeatable cases. Add a script only for a distinct execution path. Verify case selection, dry output, failure reporting and cleanup. Document a runnable example and register it here. A build-only request stops at offline verification unless live evaluation was also requested.
+- **Gather telemetry.** Measure the unchanged baseline first. Capture what the model received, what it did, what committed and what the next step saw. Add missing observations at the narrowest boundary. Leave production behavior unchanged for measurement-only requests.
+- **Do adversarial QA.** Exercise all four scenario classes below. Pair cases differing in one meaningful fact. For example, burn the Lantern Inn in one world and leave it intact in another. Check the Overview after a quiet tick and what a later visitor can learn. Allow plausible variation while enforcing established facts. Reduce failures to replayable cases.
+- **Fix or optimize.** Follow the development loop below. Compare one change at a time and confirm improvements on fresh scenarios. For diagnosis alone, report the smallest supported fix and stop before tuning.
+
+### Choose the entry point
+
+Run from the root with Node 24.12 or later within 24.x. Inspect the script's argument parser and case registry for defaults, fixture requirements, provider and output location. Some defaults run entire suites.
+
+| Simulation question | Script | Save syntax |
+| --- | --- | --- |
+| World Map, Lorebook Agent, permanent Overview or Narrator relay | [Spatial](scripts/test-spatial-prompt.js) | `--save <path>` |
+| Hosted occupancy, Pilot decisions or Cathedral campaigns | [Navigation](scripts/test-spatial-navigation-prompt.js) | `--save` |
+| Shadow judgments compared with recorded footers | [Shadow replay](scripts/test-shadow-spatial-prompt.js) | `--save` |
+| Map Evolution transit, sieges, champions or progression | [Transit](scripts/test-transit-prompt.js) | `--save <path>` |
+| Map Evolution history compression and detail retention | [Compression](scripts/test-compress-prompt.js) | `--save <path>` |
+| Chronicle context budgets and future evidence exclusion | [Chronicle budgets](scripts/test-chronicle-budgets.js) | `--save <path>` |
+| Character creation under active world constraints | [Character creation](scripts/test-character-creation-prompt.js) | `--save <path>` |
+| Expiring combat effects and surviving conditions | [Tracker status](scripts/test-tracker-status-prompt.js) | `--save <path>` |
+| Direct mode conflicts, stalls or handoff recovery | [Spectator conflicts](scripts/test-spectator-conflicts-prompt.js) | `--save` |
+| Party strength, attrition and campaign completion | [Campaign balance](scripts/test-campaign-balance-prompt.js) | `--save` |
 
 Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when [comparing Pilot decisions](docs/spatial-navigation-dyno.md#spectator-pilot-decisions) or testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
 
@@ -142,6 +166,21 @@ Consult the [Direct conflict torture harness](docs/spectator-mode.md#spectator-c
 Consult [the campaign-balancing dyno](docs/campaign-balance-dyno.md) when evaluating whether shipped campaign content is appropriately tuned for a given party power level — completion rates, HP attrition, resource depletion, recruitment outcomes, and resting pressure across party sizes and archetypes. The running [campaign balancing log](docs/campaign-balance-log.md) records experimental conditions, results, identified problems, changes, and rejected approaches for the Cathedral of Ash balance effort.
 
 Consult the [causal divergence dyno assignment](docs/causal-divergence-dyno.md) when building the independent Diablo Bootleg world-history benchmark or comparing local and OpenRouter simulation cohorts.
+
+### Run and verify
+
+Pick the relevant command. These examples show prompt inspection, a deterministic state check and repeated local evaluation respectively.
+
+```sh
+node scripts/test-spatial-prompt.js --dry-run --case overview_lantern_inn
+node scripts/test-transit-prompt.js --suite mechanical
+node scripts/test-spatial-prompt.js --case overview_lantern_inn --runs 2
+```
+
+1. **Preflight.** Inspect the dry request or replay contract for fixture facts, visibility, tools and stage selection. A dry run establishes only the checks it executes.
+2. **Offline.** Run applicable deterministic controls and regression tests. Spectator conflicts defaults to a scripted provider with real controller and server logic. Use `--live` for inference. Keep controller checks headless. Never drive the UI.
+3. **Live.** Default to local inference within the authorized scope. Hosted calls require explicit authorization. If local inference is unavailable, report the error, complete dry and offline checks and identify untested claims. Never silently switch providers.
+4. **Inspect.** Read per-case evidence even on exit code zero. Check for empty selections, skipped stages, fallback providers, partial runs and unexpected retries. Replay suspicious cases in isolation before explaining their cause.
 
 ### Development loop
 
@@ -153,7 +192,11 @@ Consult the [causal divergence dyno assignment](docs/causal-divergence-dyno.md) 
 3. Change the smallest responsible component. Rerun the same cases with the same model and settings, including previously passing cases. Repeat variable outcomes before claiming an improvement.
 4. Report world and agent behavior separately from tool acceptance and retry recovery. Keep simulation-revealing scenarios in the dyno and capture deterministic failures in offline regression tests. Continue running the applicable validation suites above.
 
-### 1. Local Endpoint & Runtime
+### Standards for new and extended harnesses
+
+Existing scripts vary. Compression has no `--retries` option. Check the table for save syntax and inspect the actual artifact before assuming which fields it contains.
+
+#### Local endpoint and runtime
 - **Spend local tokens freely.** Optimize for useful evidence and complete responses. Omit output token caps by default on every local dyno call, including Narrator, helper, tool and retry rounds. Only set a cap when explicitly requested or deliberately testing truncation. Never shorten scenarios, cut reasoning effort or skip repeat runs to save local tokens. Respect the model's context window and slot count. This applies to local inference only.
 - **Default endpoint:** `http://127.0.0.1:8080/v1` (overridable via `--base-url`). Compute is local and free—run thorough stress scenarios, not tiny toy samples.
 - **Auto-discovery:** Query `GET /v1/models` when `--model` is omitted to detect the loaded model ID and slot count.
@@ -161,18 +204,25 @@ Consult the [causal divergence dyno assignment](docs/causal-divergence-dyno.md) 
 - **Protocol handling:** Use native OpenAI-compatible tool calling. Preserve `reasoning_content` if returned, and handle `content: null` cleanly when `tool_calls` are present.
 - **CLI flags:** Always support `--dry-run` (verifies exact system prompt, user payload, and tool schemas without hitting the endpoint), `--case <name>` (single-scenario fast iteration), `--retries <n>` (default `1`), `--cot`, and `--save` (to capture and inspect full `reasoning_content` while iterating).
 
-### 2. Real Plumbing, Disposable State
-- **Zero fake stubs:** Invoke the **actual production executor**, prompt composer, tool schemas, validators, and retry feedback loop. Never copy-paste prompts into a test file or bypass real repository writes.
+#### Production execution and disposable state
+- **Live execution.** Invoke the **actual production executor**, prompt composer, tool schemas, validators, and retry feedback loop. Never copy-paste prompts into a test file or bypass real repository writes.
 - **Isolated DB:** Spin up a fresh temporary SQLite database (in `os.tmpdir()`) per scenario using the real repository classes, and clean it up on exit. Never touch live user/dev databases.
 
-### 3. Adversarial Scenario Design
+#### Adversarial scenario design
 Every live simulation suite must test four failure classes—not just happy paths:
 1. **Baseline happy path:** Standard valid input to confirm end-to-end wiring.
 2. **Invariant & boundary traps:** Simulation conditions engineered to trip real validators or expose broken dynamics (impossible geometry, out-of-bounds values, malformed references, conflicting state).
 3. **Restraint / negative tests:** Conditions where the correct simulation outcome is *not* creating an entity, *not* mutating a field, or leaving status unchanged (catches hallucinated or spurious world changes).
 4. **Multi-step carry-over:** At least one 2+ step sequence verifying world-state persistence, meaningful state progression (e.g., rumor -> discovered), and idempotency (no duplicate records).
 
-### 4. Telemetry & Anti-Cope Reporting
+#### Telemetry and reporting
 - **No retry laundering:** Report `firstShot` pass rate separately from retry-recovered passes. Always print the exact Attempt-1 rejection error and rejected tool call, even when Attempt 2 succeeds—silent retries hide prompt rot.
 - **Concrete metrics per scenario:** Print `firstShot`, `attempts`, `rounds`, relevant state-read/lookup usage, and the final DB state diff against expected simulation behavior and invariants. Include observations of behavior quality or depth that the state diff alone cannot establish.
 - **No test-rigging:** Never weaken production validators or soften simulation scenarios just to make a run look green. A failing scenario is the point of the dyno—surface the exact gap in simulation context, behavior, persistence, prompt, schema, or validator.
+
+### What to deliver
+
+- **Reproduction.** Record revision and relevant working changes, exact commands without credentials, mode, model and settings, fixture, seed where supported, repetitions and artifact paths. Use fresh output paths. Keep raw traces local and out of commits. Preserve pre-existing evidence.
+- **Results.** Give counts and denominators by case and mode. Separate first-attempt success, retry recovery, unresolved failures, skips and infrastructure errors. Count independent runs separately from retries. A quiet tick can pass restraint while contributing zero model attempts. Report campaign outcomes per run separately from individual tool calls.
+- **Diagnosis.** Show expected and observed behavior, the earliest divergence, concrete before/after state and downstream consequences. Distinguish observations from hypotheses. Include counterexamples and uncertainty. Mark missing metrics unmeasured.
+- **Verification.** List checks run, what remains unverified and the next discriminating experiment if needed. For code changes include applicable suites and lint from [Validation](#validation). Preserve deterministic regressions in automated tests and simulation scenarios in the dyno.
