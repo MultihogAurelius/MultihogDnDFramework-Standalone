@@ -1,6 +1,16 @@
 # GM Arena
 
-**Proposed. Build this first, in isolation.** Two autonomous commanders play a fixed encounter on one map. A third, impartial GM adjudicates in the dark. The commanders can keep talking throughout the match. The referee never joins the room. No army selection, points, recruitment, economy, campaign scheduler or human orders in this slice.
+**First isolated slice implemented.** Live campaign wiring, army selection, points, recruitment, economy, campaign scheduler and human orders remain proposed. Two autonomous commanders play a fixed encounter on one map. A third, impartial GM adjudicates in the dark. The commanders can keep talking throughout the match. The referee never joins the room.
+
+## Shipped first slice
+
+- **Prompts & strict allowlists:** [public/scripts/multihog/gm-arena-prompt.js](../public/scripts/multihog/gm-arena-prompt.js) defines commander order prompts, neutral referee prompts, `ResolveClash` instructions, and correction prompt formatting.
+- **Fixture & visibility projections:** [src/multihog/gm-arena-fixture.js](../src/multihog/gm-arena-fixture.js) provides the fixed *The West Gate* fixture (`08:00`, 1-hour rounds, 6-round horizon, separate `controllers` map, hyphenated asset IDs matching `dungeon-reality.js`), per-commander briefings, neutral referee allowlist (`Side A`/`Side B`, optional label/order swap), and observation filtering.
+- **Isolated executor:** [src/multihog/gm-arena-executor.js](../src/multihog/gm-arena-executor.js) reuses `forum-rounds.js` (two open discussion rounds before orders and one optional reaction round after commit at the same clock), `forumContribution`, `ResolveClash` with anti-reroll receipt caching and `reconcileClashCasualties`, and `applyDungeonMapTransaction`. No SQLite transaction is held across inference; commits revalidate lease and revision inside `BEGIN IMMEDIATE`. Replaying a committed round returns the durable observer trace without rerolling, duplicating posts, or advancing time twice.
+- **CLI harness:** [scripts/test-gm-arena.js](../scripts/test-gm-arena.js) runs disposable SQLite cases (`one_round_ambush`, `one_round_exchange`, `forum_wording_control`, `boundaries`, `restraint`, `resume_after_commit`) with `--dry-run`, `--case`, `--reverse-order`, `--swap-labels`, and `--save <path>`.
+- **Unit tests:** [tests/gm-arena.test.js](../tests/gm-arena.test.js) verifies full-round execution, canary isolation, byte-identical referee input under changed public wording, label swapping, boundary rejections, failure isolation/pause semantics, idempotent replay, and multi-round carry-over.
+
+Pending before live campaign integration: live local-model runs of stages 1–6 below, fairness evaluation across mirrored/swapped fixtures, cadence comparison (15m / 1h / 5h), and Prompt Library / spectator UI wiring.
 
 **First question.** Can two GMs pursue incompatible goals, bargain in public, give different orders in private and adapt to the consequences of a fair ruling? The experiment fails if one side can write the outcome, the referee learns what the commanders promised backstage, or a side learns the enemy’s plan through a report.
 

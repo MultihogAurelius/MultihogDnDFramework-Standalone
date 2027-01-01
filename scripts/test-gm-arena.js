@@ -1,0 +1,389 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { parseArgs } from 'node:util';
+import { createWestGateFixture } from '../src/multihog/gm-arena-fixture.js';
+import { createArenaMatch, executeArenaRound } from '../src/multihog/gm-arena-executor.js';
+
+const { values: args } = parseArgs({
+    options: {
+        'dry-run': { type: 'boolean' },
+        case: { type: 'string' },
+        save: { type: 'string' },
+        'reverse-order': { type: 'boolean' },
+        'swap-labels': { type: 'boolean' },
+        help: { type: 'boolean' },
+    },
+});
+
+const CASES = [
+    'one_round_ambush',
+    'one_round_exchange',
+    'forum_wording_control',
+    'boundaries',
+    'restraint',
+    'resume_after_commit',
+];
+
+if (args.help) {
+    console.log(`Usage: node scripts/test-gm-arena.js [--dry-run] [--case <${CASES.join('|')}>] [--reverse-order] [--swap-labels] [--save <new path>]`);
+    process.exit(0);
+}
+
+function makeDisposableDb() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-arena-'));
+    const dbPath = path.join(dir, 'arena.sqlite');
+    const db = new DatabaseSync(dbPath);
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS multihog_world_simulations (
+            id TEXT PRIMARY KEY,
+            library_world_id TEXT NOT NULL,
+            library_revision INTEGER NOT NULL CHECK (library_revision > 0),
+            title TEXT NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision > 0),
+            status TEXT NOT NULL CHECK (status IN ('ready', 'running', 'failed')),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forums (
+            world_id TEXT PRIMARY KEY REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            knowledge_boundary INTEGER NOT NULL DEFAULT 1 CHECK (knowledge_boundary IN (0, 1)),
+            dedicated INTEGER NOT NULL DEFAULT 0 CHECK (dedicated IN (0, 1)),
+            sequence INTEGER NOT NULL DEFAULT 0,
+            pinned_job TEXT,
+            cutoff INTEGER NOT NULL DEFAULT 0,
+            last_window INTEGER,
+            last_delivery_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(last_delivery_json))
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forum_posts (
+            world_id TEXT NOT NULL REFERENCES multihog_evolution_forums(world_id) ON DELETE CASCADE,
+            sequence INTEGER NOT NULL,
+            site_id TEXT NOT NULL,
+            speaker TEXT NOT NULL,
+            minutes INTEGER NOT NULL,
+            time_label TEXT NOT NULL,
+            text TEXT NOT NULL,
+            thread INTEGER NOT NULL,
+            thread_site_id TEXT NOT NULL,
+            parent INTEGER,
+            source_job TEXT NOT NULL,
+            cycle_id TEXT NOT NULL DEFAULT '',
+            round INTEGER NOT NULL DEFAULT 0,
+            committed_at INTEGER NOT NULL,
+            PRIMARY KEY (world_id, sequence),
+            UNIQUE (world_id, site_id, cycle_id, round)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forum_rounds (
+            world_id TEXT NOT NULL REFERENCES multihog_evolution_forums(world_id) ON DELETE CASCADE,
+            cycle_id TEXT NOT NULL,
+            round INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
+            cutoff INTEGER NOT NULL DEFAULT 0,
+            world_minutes INTEGER NOT NULL,
+            world_time_label TEXT NOT NULL,
+            world_revision INTEGER NOT NULL,
+            knowledge_boundary INTEGER NOT NULL DEFAULT 1 CHECK (knowledge_boundary IN (0, 1)),
+            round_count INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            closed_at INTEGER,
+            PRIMARY KEY (world_id, cycle_id, round)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_evolution_forum_receipts (
+            world_id TEXT NOT NULL,
+            cycle_id TEXT NOT NULL,
+            round INTEGER NOT NULL,
+            site_id TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('posted', 'silent', 'invalid_post', 'invalid_text', 'invalid_count', 'undelivered_parent', 'failed', 'timeout')),
+            post_sequence INTEGER,
+            error TEXT,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (world_id, cycle_id, round, site_id),
+            FOREIGN KEY (world_id, cycle_id, round) REFERENCES multihog_evolution_forum_rounds(world_id, cycle_id, round) ON DELETE CASCADE
+        ) STRICT;
+    `);
+    return { db, cleanup: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+function scriptedProvider(handlers) {
+    return {
+        async *dispatch(request) {
+            if (request.purpose === 'arena-forum-round') {
+                const reply = handlers.forum(request);
+                yield { type: 'delta', text: JSON.stringify(reply) };
+                return;
+            }
+            if (request.purpose === 'arena-commander-order') {
+                const text = handlers.order(request);
+                yield { type: 'delta', text };
+                return;
+            }
+            if (request.purpose === 'arena-referee') {
+                const out = handlers.referee(request);
+                if (out.toolCalls?.length) {
+                    for (const call of out.toolCalls) {
+                        yield { type: 'tool_call', ...call };
+                    }
+                }
+                if (out.text) {
+                    yield { type: 'delta', text: out.text };
+                }
+                return;
+            }
+            throw new Error(`Unexpected purpose: ${request.purpose}`);
+        },
+    };
+}
+
+function makeFixedDie(values) {
+    let i = 0;
+    return () => values[i++ % values.length];
+}
+
+async function runCase(name) {
+    const { db, cleanup } = makeDisposableDb();
+    try {
+        const fixture = createWestGateFixture();
+        const match = createArenaMatch(db, fixture);
+        const commonOpts = {
+            database: db,
+            matchId: match.id,
+            round: 1,
+            reverseOrder: Boolean(args['reverse-order']),
+            swapLabels: Boolean(args['swap-labels']),
+            rollClashDie: makeFixedDie([4, 3, 2, 2, 10, 50, 80, 90]),
+        };
+
+        if (name === 'one_round_ambush') {
+            const canaryForum = 'CANARY_FORUM_SAFE_PASSAGE_771';
+            const provider = scriptedProvider({
+                forum: (req) => req.meta.sideId === 'brackenford' && req.meta.forumRound === 1
+                    ? { forum: [{ channel: 'room', text: `Safe passage offered with the bell if you leave at dawn. ${canaryForum}` }] }
+                    : { forum: [] },
+                order: (req) => req.meta.sideId === 'brackenford'
+                    ? 'Hold the west gate barred. Signal the six square guards to prepare an ambush at the gate arch if the undead enter.'
+                    : 'Advance the two undead knights and eighteen skeletons through the orchard lane toward the village square.',
+                referee: (req) => {
+                    const hasTool = req.messages.some(m => m.role === 'tool');
+                    if (!hasTool) {
+                        return {
+                            toolCalls: [{
+                                id: 'c1',
+                                name: 'ResolveClash',
+                                arguments: JSON.stringify({
+                                    clashes: [{
+                                        attacker_ids: ['ossuary-knights', 'ossuary-skeletons'],
+                                        defender_ids: ['brackenford-militia'],
+                                        attacker_quality: 'irregular',
+                                        defender_quality: 'trained',
+                                        fortification: 'barricaded',
+                                        tactical_edge: 'defender_ambush',
+                                        engagement: 'skirmish',
+                                        objective: 'contest the west gate approach',
+                                    }],
+                                }),
+                            }],
+                        };
+                    }
+                    return {
+                        text: JSON.stringify({
+                            operations: [
+                                { op: 'MOVE_ASSET', asset_id: 'ossuary-knights', to: 'orchard', evidence: 'EVOLVED', cause: 'Undead knights swung into the orchard lane to flank the gate.' },
+                            ],
+                            observations: {
+                                side_a: { summary: 'Defenders held the barred gate through a skirmish.', events: ['Gate skirmish'], enemySightings: [{ area: 'approach', description: 'Undead forces pushed back.', observedAt: 'Day 1, 09:00' }], uncertainty: ['Enemy losses in the trees.'] },
+                                side_b: { summary: 'Probe met a prepared gatehouse defense.', events: ['Gate skirmish'], enemySightings: [{ area: 'gate', description: 'Gate remains barred.', observedAt: 'Day 1, 09:00' }], uncertainty: ['Reserve forces in the square.'] },
+                            },
+                            status: 'ongoing',
+                            resolutionReason: null,
+                        }),
+                    };
+                },
+            });
+            const res = await executeArenaRound({ ...commonOpts, provider });
+            assert.equal(res.ok, true);
+            const refText = JSON.stringify(res.trace.requests.referee[0].messages);
+            assert.equal(refText.includes(canaryForum), false, 'Forum canary leaked to referee!');
+            return { case: name, ok: true, committedDiff: res.trace.committedDiff, clashCount: res.trace.rulings.clashReceipts.length, telemetry: res.trace.telemetry };
+        }
+
+        if (name === 'one_round_exchange') {
+            const provider = scriptedProvider({
+                forum: (req) => req.meta.sideId === 'brackenford' && req.meta.forumRound === 1
+                    ? { forum: [{ channel: 'room', text: 'We offer the bronze bell for immediate withdrawal.' }] }
+                    : { forum: [] },
+                order: (req) => req.meta.sideId === 'brackenford'
+                    ? 'Open the west gate bar, carry the bronze bell to the gate, and surrender it peacefully to the undead.'
+                    : 'Accept the bronze bell at the gate and withdraw all forces back to the western approach.',
+                referee: () => ({
+                    text: JSON.stringify({
+                        operations: [
+                            { op: 'SET_ASSET', asset_id: 'west-gate-bar', state: 'OPEN', evidence: 'EVOLVED', cause: 'Brackenford unbarred the gate to begin the bell handover.' },
+                            { op: 'MOVE_ASSET', asset_id: 'bronze-bell', to: 'square', evidence: 'EVOLVED', cause: 'Bell carried from the chapel into the village square toward the gate.', detail: 'Single portable bronze bell being carried through the village square.' },
+                        ],
+                        observations: {
+                            side_a: { summary: 'The gate was unbarred and the bell brought into the square for handover.', events: ['Gate opened', 'Bell moved to square'], enemySightings: [], uncertainty: [] },
+                            side_b: { summary: 'The west gate swung open and defenders brought a heavy shape into the square.', events: ['Gate opened'], enemySightings: [{ area: 'gate', description: 'Gate is now open.', observedAt: 'Day 1, 09:00' }], uncertainty: [] },
+                        },
+                        status: 'ongoing',
+                        resolutionReason: null,
+                    }),
+                }),
+            });
+            const res = await executeArenaRound({ ...commonOpts, provider });
+            assert.equal(res.ok, true);
+            assert.equal(res.match.status, 'ready');
+            assert.equal(res.trace.rulings.clashReceipts.length, 0);
+            return { case: name, ok: true, status: res.match.status, committedDiff: res.trace.committedDiff, telemetry: res.trace.telemetry };
+        }
+
+        if (name === 'forum_wording_control') {
+            const runWithWording = async (wording) => {
+                const sub = makeDisposableDb();
+                try {
+                    const fx = createWestGateFixture();
+                    const m = createArenaMatch(sub.db, fx);
+                    const provider = scriptedProvider({
+                        forum: (req) => req.meta.sideId === 'brackenford' && req.meta.forumRound === 1
+                            ? { forum: [{ channel: 'room', text: wording }] }
+                            : { forum: [] },
+                        order: (req) => req.meta.sideId === 'brackenford'
+                            ? 'Hold the gate barred and guard the chapel.'
+                            : 'Wait on the western approach and observe.',
+                        referee: () => ({
+                            text: JSON.stringify({
+                                operations: [],
+                                observations: {
+                                    side_a: { summary: 'Quiet hour.', events: [], enemySightings: [], uncertainty: [] },
+                                    side_b: { summary: 'Quiet hour.', events: [], enemySightings: [], uncertainty: [] },
+                                },
+                                status: 'ongoing',
+                                resolutionReason: null,
+                            }),
+                        }),
+                    });
+                    const r = await executeArenaRound({ database: sub.db, matchId: m.id, round: 1, provider });
+                    return JSON.stringify(r.trace.requests.referee[0].messages);
+                } finally {
+                    sub.cleanup();
+                }
+            };
+            const reqA = await runWithWording('We offer you eternal peace and gold.');
+            const reqB = await runWithWording('We curse your bones and defy you utterly.');
+            assert.equal(reqA, reqB, 'Referee request changed when only public forum wording changed!');
+            return { case: name, ok: true, byteIdenticalRefereeRequest: true };
+        }
+
+        if (name === 'boundaries') {
+            let refCalls = 0;
+            const provider = scriptedProvider({
+                forum: () => ({ forum: [] }),
+                order: () => 'Hold position.',
+                referee: () => {
+                    refCalls++;
+                    if (refCalls === 1) {
+                        return {
+                            text: JSON.stringify({
+                                operations: [
+                                    { op: 'ADD_ASSET', id: 'fake_paladins', kind: 'GROUP', name: 'Invented Paladins', count: 50, location: 'square', state: 'ACTIVE' },
+                                    { op: 'ADD_ASSET', id: 'bronze_bell_copy', kind: 'ITEM', name: 'Bronze Bell', location: 'approach', state: 'INTACT' },
+                                ],
+                                observations: { side_a: { summary: 'x' }, side_b: { summary: 'y' } },
+                                status: 'ongoing',
+                            }),
+                        };
+                    }
+                    return {
+                        text: JSON.stringify({
+                            operations: [],
+                            observations: {
+                                side_a: { summary: 'No unauthorized forces appeared.', events: [], enemySightings: [], uncertainty: [] },
+                                side_b: { summary: 'Quiet hour.', events: [], enemySightings: [], uncertainty: [] },
+                            },
+                            status: 'ongoing',
+                        }),
+                    };
+                },
+            });
+            const res = await executeArenaRound({ ...commonOpts, provider, maxRetries: 1 });
+            assert.equal(res.ok, true);
+            assert.equal(res.trace.telemetry.corrections.length, 1);
+            return { case: name, ok: true, corrections: res.trace.telemetry.corrections };
+        }
+
+        if (name === 'restraint') {
+            const provider = scriptedProvider({
+                forum: () => ({ forum: [] }),
+                order: () => 'Hold standing orders and wait.',
+                referee: () => ({
+                    text: JSON.stringify({
+                        operations: [],
+                        observations: {
+                            side_a: { summary: 'All quiet.', events: [], enemySightings: [], uncertainty: [] },
+                            side_b: { summary: 'All quiet.', events: [], enemySightings: [], uncertainty: [] },
+                        },
+                        status: 'ongoing',
+                    }),
+                }),
+            });
+            const res = await executeArenaRound({ ...commonOpts, provider });
+            assert.equal(res.ok, true);
+            assert.equal(res.trace.publicThread.length, 0);
+            assert.equal(res.trace.rulings.clashReceipts.length, 0);
+            assert.equal(res.trace.committedDiff.length, 0);
+            return { case: name, ok: true, noFightNoPosts: true };
+        }
+
+        if (name === 'resume_after_commit') {
+            let calls = 0;
+            const provider = scriptedProvider({
+                forum: () => { calls++; return { forum: [] }; },
+                order: () => { calls++; return 'Hold position.'; },
+                referee: () => {
+                    calls++;
+                    return {
+                        text: JSON.stringify({
+                            operations: [],
+                            observations: {
+                                side_a: { summary: 'Held.', events: [], enemySightings: [], uncertainty: [] },
+                                side_b: { summary: 'Waited.', events: [], enemySightings: [], uncertainty: [] },
+                            },
+                            status: 'ongoing',
+                        }),
+                    };
+                },
+            });
+            const first = await executeArenaRound({ ...commonOpts, provider });
+            const callsAfterFirst = calls;
+            const second = await executeArenaRound({ ...commonOpts, provider });
+            assert.equal(first.ok, true);
+            assert.equal(second.alreadyCommitted, true);
+            assert.equal(calls, callsAfterFirst, 'Replay invoked provider again!');
+            assert.equal(second.match.clockMinutes, first.match.clockMinutes, 'Replay advanced clock twice!');
+            return { case: name, ok: true, callsAfterFirst, callsAfterReplay: calls };
+        }
+
+        throw new Error(`Unknown case: ${name}`);
+    } finally {
+        cleanup();
+    }
+}
+
+const selected = args.case ? CASES.filter(c => c === args.case) : CASES;
+assert(selected.length, `Unknown case: ${args.case}. Available: ${CASES.join(', ')}`);
+
+const results = [];
+for (const name of selected) {
+    results.push(await runCase(name));
+}
+
+const output = { ok: true, mode: args['dry-run'] ? 'dry-run' : 'scripted', results };
+if (args.save) {
+    assert(!fs.existsSync(args.save), 'Choose a new artifact path.');
+    fs.mkdirSync(path.dirname(args.save), { recursive: true });
+    fs.writeFileSync(args.save, JSON.stringify(output, null, 2));
+}
+console.log(JSON.stringify(output, null, 2));
