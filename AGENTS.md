@@ -177,6 +177,7 @@ Run from the root with Node 24.12 or later within 24.x. Inspect the script's arg
 | Direct mode conflicts, stalls or handoff recovery | [Spectator conflicts](scripts/test-spectator-conflicts-prompt.js) | `--save` |
 | Party strength, attrition and campaign completion | [Campaign balance](scripts/test-campaign-balance-prompt.js) | `--save` |
 | Isolated two-commander arena, blind referee and forum isolation | [GM Arena](scripts/test-gm-arena.js) | `--save <path>` |
+| Experimental two-agent Map Evolution reconciliation with foreign mandates | [GM Reconciliation](scripts/test-gm-reconciliation.js) | `--save <path>` |
 
 Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when [comparing Pilot decisions](docs/spatial-navigation-dyno.md#spectator-pilot-decisions) or testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
 

@@ -35,7 +35,28 @@
   - `exit_evacuation_under_siege` → **`1` departure** (villagers evacuated via `south-river` while gate assault broke).
   - `horizon_unresolved` → **`horizon`** (unfinished encounter at limit, never fabricated `resolved`).
 
-Pending before live campaign integration: mirrored equal-forces fairness batch (`n > 1` fresh seeds), full 20-round 15m self-contained run (if desired beyond the `1h` verification), forum log compression/windowing for long matches, live `appendJourneys` handoff for `rulings.departures`, and Prompt Library / spectator UI wiring.
+## Experimental alternative: two-agent reconciliation with expedition mandates
+
+Built alongside the untouched 3-agent control to test whether contested locations can run as an extra stage of ordinary Map Evolution without settlement takeover, continuous remote expedition command, forum rounds, dormancy/reactivation state machines, or dedicated tactical scheduling.
+
+- **Prompts:** [public/scripts/multihog/gm-reconciliation-prompt.js](../public/scripts/multihog/gm-reconciliation-prompt.js) reuses `DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT` verbatim for the ordinary Home GM and adds an impartial Reconciliation GM prompt guarding against home-field, attacker, hindsight, narrative, passive-opposition, and excessive-intervention bias.
+- **Executor:** [src/multihog/gm-reconciliation-executor.js](../src/multihog/gm-reconciliation-executor.js) runs (1) ordinary Home GM proposal against a filtered home view (zero private foreign mandates or hidden foreign assets), (2) impartial Reconciliation GM with `ResolveClash`, spatial clash eligibility, and freeform foreign expedition mandates, and (3) single atomic validation/commit with `DEPART_ASSET` and general unique-asset custody conservation. Home proposals are returned cached on reconciliation failure so retries never rerun the Home GM.
+- **Dyno & tests:** [scripts/test-gm-reconciliation.js](../scripts/test-gm-reconciliation.js) (8 live scenarios: `A_bell_recovery_1h`, `A_bell_recovery_5h`, `C_token_hostile`, `E1_alt_exit_concentrated`, `E2_alt_exit_trail_covered`, `G_foreign_restraint`, `H_nonmilitary_caravan`, `I_domestic_continuity`) and [tests/gm-reconciliation.test.js](../tests/gm-reconciliation.test.js) (3/3 passing; 15/15 combined with `gm-arena.test.js`).
+
+### Live comparison (`Qwen4-35B-A3B-Unbound v2.0`, [gm-reconciliation-suite.json](spatial-navigation-evidence/gm-reconciliation-suite.json))
+
+- **All 8/8 scenarios passed (`ok: true`, `8m 56s` total, `0` failures, `0` truncations).**
+- **Cost & latency vs. 3-agent Arena:** `2–4` provider calls per interval (~`28–45s/hr`) vs. `9–11` calls per interval (~`54–90s/hr`). Input contexts stayed flat (`~16–17k` chars Home, `~14.5–18k` chars Reconciliation) with zero forum snowballing.
+- **Behavioral highlights:**
+  - `A_bell_recovery_1h` (3×1h, `87s`, `8` calls): smithy banked forge and reinforced gate bar; handcart barricade built; Ossuary assaulted, lost 5 skeletons + 5 wounded, and withdrew (`withdrawing`); messenger departed north.
+  - `C_token_hostile` (2×1h, `0` clashes): lone skeleton hovered far back; ordinary village morning activity continued uninterrupted.
+  - `G_foreign_restraint` (2×1h, `0` clashes): limited mandate waited and asked about terms without escalating.
+  - `H_nonmilitary_caravan` (2×1h, `0` clashes, `0` corrections): gate unbarred after parley and salt caravan entered the square to trade salt and copper wire for grain — zero bespoke trade or diplomacy ops.
+  - `I_domestic_continuity` (2×1h, `0` clashes): chapel roof north slope was slated and bedded while the Ossuary envoy waited peacefully (`fulfilled`).
+  - `E1` vs `E2` (equal 18 skeletons + 2 knights): unguarded trail (`E1`) allowed messenger departure on Step 1; guarded trail (`E2`) stopped departure on Step 1 (`0` departures) before the messenger escaped on Step 2.
+- **Recommendation:** Adopt **two-agent reconciliation** as the primary candidate for **live world integration** (dramatically simpler, ~3× cheaper, naturally immune to token-hostile DDoS, supports military and nonmilitary mandates uniformly). Retain the **3-agent Arena** for opt-in high-intensity adversarial spectacles where live GM-to-GM public diplomacy is specifically desired.
+
+Pending before live campaign integration: mirrored equal-forces fairness batch (`n > 1` fresh seeds) for two-agent reconciliation, live `appendJourneys` handoff for `departures`, and wiring reconciliation cleanly into `map-evolution-executor.js` when foreign expeditions are present on a site.
 
 **First question.** Can two GMs pursue incompatible goals, bargain in public, give different orders in private and adapt to the consequences of a fair ruling? The experiment fails if one side can write the outcome, the referee learns what the commanders promised backstage, or a side learns the enemy’s plan through a report.
 
