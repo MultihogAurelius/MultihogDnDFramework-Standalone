@@ -46,11 +46,19 @@ function ensureBannerElement(root, doc) {
     label.className = 'rt-combat-init-text';
 
     banner.append(spinner, label);
-    const statusStack = root.querySelector?.('#generation-session-status-stack');
     const sendForm = root.querySelector?.('#send_form');
-    if (statusStack) statusStack.append(banner);
-    else if (sendForm?.parentElement) sendForm.parentElement.insertBefore(banner, sendForm);
-    else (root.body || root).appendChild(banner);
+    if (sendForm?.parentElement) {
+        const chat = root.querySelector?.('#chat');
+        const wasNearBottom = Boolean(chat && !chat.classList?.contains?.('rt-story')
+            && Number.isFinite(chat.scrollHeight) && Number.isFinite(chat.clientHeight) && Number.isFinite(chat.scrollTop)
+            && (chat.scrollHeight - chat.clientHeight - chat.scrollTop) < 20);
+        sendForm.parentElement.insertBefore(banner, sendForm);
+        if (wasNearBottom) {
+            chat.scrollTop = chat.scrollHeight;
+        }
+    } else {
+        (root.body || root).appendChild(banner);
+    }
     return banner;
 }
 
