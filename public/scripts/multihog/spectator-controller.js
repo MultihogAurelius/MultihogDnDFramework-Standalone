@@ -1,6 +1,7 @@
 import { waitForSummaryChecks } from './summaryception-work.js';
 import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import { isCombatTrackerRefreshDeferred } from './combat-slice-gate.js';
 import {
     commitSpectatorTurn,
     configureSpectator,
@@ -68,6 +69,7 @@ export function createSpectatorController({
     observeGeneration = async () => {},
     getJobsStatus = defaultGetJobsStatus,
     isSmoothStreaming = defaultIsSmoothStreaming,
+    isCombatRevealPending = isCombatTrackerRefreshDeferred,
     doc = globalThis.document,
     client = {
         getSpectatorStatus,
@@ -94,6 +96,9 @@ export function createSpectatorController({
     let settlePollErrorMessage = '';
     let advanceMode = 'manual';
     let waitingSmoothStream = false;
+    let revealAutoActive = false;
+    let revealCleanup = null;
+    let revealPromise = null;
     let loopToken = 0;
     let pollTimer = null;
     let delayCancel = null;
@@ -118,6 +123,7 @@ export function createSpectatorController({
             errorMessage,
             advanceMode,
             waitingSmoothStream,
+            revealAutoActive,
             scrolledUp,
             firstUnseenMessageId,
             unseenCount,
@@ -179,37 +185,63 @@ export function createSpectatorController({
         });
     }
 
-    function waitForSmoothStreamingDone(token) {
-        if (!isSmoothStreaming?.() || token !== loopToken) return Promise.resolve();
+    function isTurnRevealPending(chatId = activeChatId) {
+        return Boolean(isSmoothStreaming?.() || (chatId && isCombatRevealPending?.(chatId)));
+    }
+
+    function clearRevealHold({ notify = false } = {}) {
+        if (revealCleanup) {
+            revealCleanup({ notify });
+            return;
+        }
+        if (waitingSmoothStream || revealAutoActive) {
+            waitingSmoothStream = false;
+            revealAutoActive = false;
+            if (notify && !disposed) emit();
+        }
+    }
+
+    function ensureRevealHold(chatId = activeChatId) {
+        if (!chatId || disposed || activeChatId !== chatId || !isTurnRevealPending(chatId)) {
+            clearRevealHold({ notify: false });
+            return Promise.resolve();
+        }
+        if (revealPromise) return revealPromise;
         waitingSmoothStream = true;
-        emit();
-        return new Promise(resolve => {
+        revealPromise = new Promise(resolve => {
             let done = false;
             let timerId = null;
-            const cleanup = () => {
+            const cleanup = ({ notify = true } = {}) => {
                 if (done) return;
                 done = true;
                 doc?.removeEventListener?.('rt_smooth_streaming_sync', onSync);
+                doc?.removeEventListener?.('rt_combat_reveal_sync', onSync);
                 if (timerId !== null) timers.clearTimeout?.(timerId);
-                if (delayCancel === cleanup) delayCancel = null;
+                if (revealCleanup === cleanup) {
+                    revealCleanup = null;
+                    revealPromise = null;
+                }
                 waitingSmoothStream = false;
-                emit();
+                revealAutoActive = false;
+                if (notify && !disposed) emit();
                 resolve();
             };
             const onSync = () => {
-                if (token !== loopToken || !isSmoothStreaming?.()) cleanup();
+                if (disposed || activeChatId !== chatId || !isTurnRevealPending(chatId)) cleanup({ notify: true });
             };
             const poll = () => {
-                if (token !== loopToken || !isSmoothStreaming?.()) {
-                    cleanup();
+                if (disposed || activeChatId !== chatId || !isTurnRevealPending(chatId)) {
+                    cleanup({ notify: true });
                     return;
                 }
                 timerId = timers.setTimeout(poll, pollMs);
             };
-            delayCancel = cleanup;
+            revealCleanup = cleanup;
             doc?.addEventListener?.('rt_smooth_streaming_sync', onSync);
+            doc?.addEventListener?.('rt_combat_reveal_sync', onSync);
             timerId = timers.setTimeout(poll, pollMs);
         });
+        return revealPromise;
     }
 
     const drawerOpenKey = chatId => `multihog_spectator_drawer_open:${chatId}`;
@@ -254,6 +286,8 @@ export function createSpectatorController({
             || !Number.isFinite(Number(response.session.revision))) {
             throw new Error('Direct status returned an invalid response.');
         }
+        const hadActiveGeneration = Boolean(session?.activeGenerationRunId);
+        const wasAutoRunning = Boolean(session?.status === 'running' && advanceMode === 'auto');
         session = response.session;
         if (session?.status === 'running') {
             advanceMode = 'auto';
@@ -261,6 +295,11 @@ export function createSpectatorController({
         }
         if (response?.character) character = response.character;
         if (typeof response?.suggestedObjective === 'string') suggestedObjective = response.suggestedObjective;
+        const targetChatId = session?.chatId || activeChatId;
+        if (hadActiveGeneration && !session?.activeGenerationRunId && isTurnRevealPending(targetChatId)) {
+            if (wasAutoRunning) revealAutoActive = true;
+            void ensureRevealHold(targetChatId);
+        }
     }
 
     function isCurrentLoop(chatId, token) {
@@ -441,13 +480,19 @@ export function createSpectatorController({
                             await refreshStatus(chatId);
                         }
                         if (!isCurrentLoop(chatId, token)) return;
-                        if (session?.status === 'running' && session.ownsControl) {
-                            await waitForSmoothStreamingDone(token);
+                        if (isTurnRevealPending(chatId)) {
+                            if (advanceMode === 'auto' && session?.status === 'running') revealAutoActive = true;
+                            const hold = ensureRevealHold(chatId);
+                            emit();
+                            await hold;
                             if (!isCurrentLoop(chatId, token)) return;
+                        }
+                        if (session?.status === 'running' && session.ownsControl) {
                             const delay = Math.max(0, Number(session.delayMs) || 0);
                             if (delay > 0) await cancellableWait(delay, token);
+                            continue;
                         }
-                        continue;
+                        return;
                     }
                     if (commitResult?.session) session = commitResult.session;
                     emit();
@@ -549,6 +594,7 @@ export function createSpectatorController({
     async function open(chatId) {
         disconnectBeaconSent = false;
         cancelLoop();
+        clearRevealHold({ notify: false });
         viewEpoch++;
         busy = Boolean(chatId);
         character = { name: 'Player', hasPersona: false };
@@ -687,6 +733,7 @@ export function createSpectatorController({
         if (!activeChatId || busy) return false;
         disconnectBeaconSent = false;
         cancelLoop();
+        clearRevealHold({ notify: false });
         const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
@@ -738,6 +785,12 @@ export function createSpectatorController({
     async function pause() {
         if (!activeChatId || busy) return false;
         cancelLoop();
+        revealAutoActive = false;
+        if (session && session.status !== 'running' && session.status !== 'stepping'
+            && !session.activePilotRunId && !session.activeGenerationRunId) {
+            emit();
+            return true;
+        }
         const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
@@ -770,6 +823,7 @@ export function createSpectatorController({
     async function takeOver() {
         if (!activeChatId || busy) return false;
         cancelLoop();
+        clearRevealHold({ notify: false });
         const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
@@ -875,6 +929,7 @@ export function createSpectatorController({
         handlePageHide();
         disposed = true;
         syncStream(null);
+        clearRevealHold({ notify: false });
         cancelLoop();
     }
 
@@ -887,7 +942,7 @@ export function createSpectatorController({
             return true;
         }
         if (nextMode === advanceMode) {
-            if (nextMode === 'auto' && session && session.status !== 'running' && session.status !== 'stopping' && !session.controlledByOther) {
+            if (nextMode === 'auto' && !waitingSmoothStream && session && session.status !== 'running' && session.status !== 'stopping' && !session.controlledByOther) {
                 return startAction('play');
             }
             return true;
@@ -897,12 +952,12 @@ export function createSpectatorController({
         emit();
         if (!activeChatId || !session || session.status === 'inactive') return true;
         if (nextMode === 'manual') {
-            if (session.status === 'running' || session.status === 'stepping') {
+            if (session.status === 'running' || session.status === 'stepping' || revealAutoActive) {
                 return pause();
             }
             return true;
         }
-        if (session.controlledByOther) return false;
+        if (session.controlledByOther || waitingSmoothStream) return false;
         return startAction('play');
     }
 

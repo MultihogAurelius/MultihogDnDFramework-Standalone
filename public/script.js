@@ -2324,7 +2324,7 @@ function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit
             if (chatElement.find(`.mes[mesid="${targetIndex}"]`).length) {
                 updateMessageAt(targetIndex, frame, targetRender);
             } else addOneMessage(frame, { ...targetRender, forceId: targetIndex });
-        }, { live: targetLivePreview, reasoning });
+        }, { live: targetLivePreview, reasoning, clampTarget: Boolean(gateView?.gated) });
     }
     function updateMessageAt(targetIndex, message, targetRender) {
         // Measure before the final render replaces draft text with choices and the status footer.
@@ -2523,7 +2523,13 @@ const generationSession = createGenerationSession({
             }
         },
         onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
-            combatSliceGate.observeRun(durableRun || run, { renderMessage, messageRun: run, smoothStreaming: generationDraftDisplay.isSmoothStreaming() });
+            if (renderMessage && pendingObservedGeneration
+                && run?.id === pendingObservedGeneration.runId
+                && run?.chatId === pendingObservedGeneration.chatId) {
+                pendingObservedGeneration = null;
+                combatSliceGate.beginRun(run.id, { chatId: run.chatId });
+            }
+            combatSliceGate.observeRun(run, { renderMessage, messageRun: run, smoothStreaming: generationDraftDisplay.isSmoothStreaming() });
             if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run, getChatViewSignal());
             if (run?.mode !== 'manual' && run.id && run.id !== lastWorldInfoActivatedRunId) {
                 const activated = run.jobs?.find(job => job.kind === 'prompt-snapshot')?.output?.worldInfoActivated;
@@ -3166,13 +3172,21 @@ registerOpeningNarrativeStarter(async ({ instruction, source, signal, targetChat
     return startEmptyChatOpening({ instruction, source, callerSignal: signal, targetChatId });
 });
 
-registerQueuedGenerationObserver(async ({ chatId }) => {
+let pendingObservedGeneration = null;
+registerQueuedGenerationObserver(async ({ runId, chatId }) => {
     if (getChatIdentity().state !== 'loaded' || getChatIdentity().chatId !== chatId) return;
     // Reload acknowledged user/Companion state, then attach the normal foreground viewer.
     // The Companion/Spectator already queued the Narrator transactionally; do not submit again.
     const preserveScroll = isSpectatorScrollPaused();
     const savedScrollTop = preserveScroll ? chatElement.scrollTop() : null;
-    await reloadCurrentChat();
+    pendingObservedGeneration = runId ? { runId, chatId } : null;
+    try {
+        await reloadCurrentChat();
+    } finally {
+        if (pendingObservedGeneration?.runId === runId && pendingObservedGeneration?.chatId === chatId) {
+            pendingObservedGeneration = null;
+        }
+    }
     if (preserveScroll && savedScrollTop !== null && chatElement[0]) {
         chatElement.scrollTop(savedScrollTop);
     }

@@ -648,6 +648,150 @@ describe('spectator-controller lifecycle & scrollback', () => {
         expect(unloadedDecide.client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
         unloadedDecide.controller.dispose();
     });
+
+    it('holds earned defeat and Auto progression until combat slice gating and smooth streaming both finish', async () => {
+        let combatPending = false;
+        let smoothPending = false;
+        const listeners = new Map();
+        const fakeDoc = {
+            addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, new Set());
+                listeners.get(type).add(fn);
+            },
+            removeEventListener(type, fn) {
+                listeners.get(type)?.delete(fn);
+            },
+            dispatch(type) {
+                for (const fn of [...(listeners.get(type) || [])]) fn();
+            },
+        };
+
+        // 1. Earned defeat during Manual combat slice gating + smooth streaming:
+        //    waitingSmoothStream engages before the stopped status emits, and pausing mid-reveal preserves stopped.
+        const emittedWhileHeld = [];
+        const defeat = makeController({
+            doc: fakeDoc,
+            isSmoothStreaming: () => smoothPending,
+            isCombatRevealPending: chatId => chatId === 'chat-1' && combatPending,
+        });
+        defeat.view.onChange.mockImplementation(state => {
+            if (state.session?.status === 'stopped') {
+                emittedWhileHeld.push({
+                    waitingSmoothStream: state.waitingSmoothStream,
+                    revealAutoActive: state.revealAutoActive,
+                    category: state.session.stopReason?.category,
+                });
+            }
+        });
+        defeat.client.requestSpectatorDecision.mockImplementationOnce(async () => {
+            defeat.session.activePilotRunId = 'pilot-defeat';
+            defeat.session.pilotStatus = 'succeeded';
+            defeat.session.revision++;
+            return { pilotRunId: 'pilot-defeat', session: { ...defeat.session } };
+        });
+        defeat.client.commitSpectatorTurn.mockImplementationOnce(async () => {
+            combatPending = true;
+            smoothPending = true;
+            defeat.session.activePilotRunId = null;
+            defeat.session.pilotStatus = null;
+            defeat.session.activeGenerationRunId = 'gen-defeat';
+            defeat.session.turnsCompleted = 7;
+            defeat.session.revision++;
+            return { committed: true, generation: { runId: 'gen-defeat' }, session: { ...defeat.session } };
+        });
+        let genPolls = 0;
+        defeat.client.getSpectatorStatus.mockImplementation(async () => {
+            if (defeat.session.activeGenerationRunId === 'gen-defeat') {
+                genPolls++;
+                if (genPolls >= 2) {
+                    defeat.session.activeGenerationRunId = null;
+                    defeat.session.status = 'stopped';
+                    defeat.session.phase = 'stopped';
+                    defeat.session.stopReason = {
+                        category: 'earned-defeat',
+                        code: 'PLAYER_DEFEATED',
+                        message: 'The character was defeated in play.',
+                    };
+                    defeat.session.revision++;
+                }
+            }
+            return { session: { ...defeat.session }, character: { name: 'Lysandra', hasPersona: true }, suggestedObjective: '' };
+        });
+
+        await defeat.controller.open('chat-1');
+        await defeat.controller.play();
+        await vi.waitFor(() => expect(defeat.controller.getState().session.status).toBe('stopped'));
+        // Zero-frame spoiler guard: the very first stopped emission is already held behind waitingSmoothStream.
+        expect(emittedWhileHeld[0]).toEqual({
+            waitingSmoothStream: true,
+            revealAutoActive: true,
+            category: 'earned-defeat',
+        });
+
+        // Clicking Pause mid-reveal clears revealAutoActive without overwriting SQLite's stopped status.
+        defeat.client.controlSpectator.mockClear();
+        await defeat.controller.pause();
+        expect(defeat.client.controlSpectator).not.toHaveBeenCalled();
+        expect(defeat.controller.getState().waitingSmoothStream).toBe(true);
+        expect(defeat.controller.getState().revealAutoActive).toBe(false);
+        expect(defeat.controller.getState().session.status).toBe('stopped');
+
+        // Releasing combat slices while final smooth streaming is still active keeps waitingSmoothStream true.
+        combatPending = false;
+        fakeDoc.dispatch('rt_combat_reveal_sync');
+        expect(defeat.controller.getState().waitingSmoothStream).toBe(true);
+
+        // Once smooth streaming finishes, waitingSmoothStream clears and exposes the earned defeat.
+        smoothPending = false;
+        fakeDoc.dispatch('rt_smooth_streaming_sync');
+        expect(defeat.controller.getState().waitingSmoothStream).toBe(false);
+        expect(defeat.controller.getState().session.stopReason.category).toBe('earned-defeat');
+        defeat.controller.dispose();
+
+        // 2. Auto survival waits for Next Actor combat slice gating before requesting Turn 2's decision.
+        combatPending = false;
+        smoothPending = false;
+        const survive = makeController({
+            doc: fakeDoc,
+            isSmoothStreaming: () => smoothPending,
+            isCombatRevealPending: chatId => chatId === 'chat-1' && combatPending,
+        });
+        let decisions = 0;
+        survive.client.requestSpectatorDecision.mockImplementation(async () => {
+            decisions++;
+            survive.session.activePilotRunId = `pilot-${decisions}`;
+            survive.session.pilotStatus = decisions === 1 ? 'succeeded' : 'running';
+            survive.session.revision++;
+            return { pilotRunId: survive.session.activePilotRunId, session: { ...survive.session } };
+        });
+        survive.client.commitSpectatorTurn.mockImplementationOnce(async () => {
+            combatPending = true;
+            survive.session.activePilotRunId = null;
+            survive.session.pilotStatus = null;
+            survive.session.activeGenerationRunId = 'gen-survive';
+            survive.session.turnsCompleted = 1;
+            survive.session.revision++;
+            return { committed: true, generation: { runId: 'gen-survive' }, session: { ...survive.session } };
+        });
+        survive.client.getSpectatorStatus.mockImplementation(async () => {
+            if (survive.session.activeGenerationRunId === 'gen-survive') {
+                survive.session.activeGenerationRunId = null;
+                survive.session.revision++;
+            }
+            return { session: { ...survive.session }, character: { name: 'Lysandra', hasPersona: true }, suggestedObjective: '' };
+        });
+
+        await survive.controller.open('chat-1');
+        await survive.controller.play();
+        await vi.waitFor(() => expect(survive.controller.getState().waitingSmoothStream).toBe(true));
+        await new Promise(resolve => setTimeout(resolve, 25));
+        expect(decisions).toBe(1);
+
+        combatPending = false;
+        fakeDoc.dispatch('rt_combat_reveal_sync');
+        await vi.waitFor(() => expect(decisions).toBe(2));
+        survive.controller.dispose();
+    });
 });
 
 describe('pilot reveal cursor (Story Mode streaming)', () => {
@@ -815,5 +959,16 @@ describe('story-mode pilot streaming wiring', () => {
         const stream = source.slice(source.indexOf('rt_spectator_pilot_stream'));
         expect(stream).toContain('pilotRevealTarget = ');
         expect(stream).toContain('pilotRevealShown = 0');
+    });
+});
+
+describe('spectator-ui reveal gating', () => {
+    const uiSource = readFileSync(new URL('../src/ui/spectator-ui.js', import.meta.url), 'utf8');
+
+    it('hides the stop summary and locks turn-start controls while waitingSmoothStream is active', () => {
+        expect(uiSource).toContain('const revealing = Boolean(state?.waitingSmoothStream);');
+        expect(uiSource).toContain('if (isStopped && stop && !revealing)');
+        expect(uiSource).toContain('const showPause = isRunning || Boolean(revealing && state?.revealAutoActive);');
+        expect(uiSource).toContain('setValue(nextActionBtn, \'disabled\', disabled || revealing || isRunning || isStopping || Boolean(session?.controlledByOther));');
     });
 });

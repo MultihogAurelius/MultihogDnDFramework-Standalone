@@ -568,7 +568,7 @@ export function createGenerationDraftDisplay({
         timer = setTimeout(stepSmooth, Math.max(MIN_TIMER_MS, delayMs));
     }
 
-    function show(id, text, initialText, render, { live = false, reasoning = undefined, initialReasoning = '' } = {}) {
+    function show(id, text, initialText, render, { live = false, reasoning = undefined, initialReasoning = '', clampTarget = false } = {}) {
         const smooth = getSmoothStreaming?.();
         const skipped = id === skippedRunId;
         const useSmooth = Boolean(smooth?.enabled) && !skipped;
@@ -594,7 +594,7 @@ export function createGenerationDraftDisplay({
             activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 40;
             let immediateFlush = false;
             // A stale, shorter durable checkpoint must not rewind text the preview already delivered.
-            if (targetText.startsWith(text) && text.length < targetText.length) {
+            if (!clampTarget && targetText.startsWith(text) && text.length < targetText.length) {
                 text = targetText;
                 if (reasoning === undefined || (targetReasoning ?? '').startsWith(reasoning)) reasoning = targetReasoning ?? reasoning;
             }

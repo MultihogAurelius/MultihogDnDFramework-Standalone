@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createCombatSliceGate } from '../../../multihog/combat-slice-gate.js';
 
@@ -423,5 +424,51 @@ describe('combat-slice-gate', () => {
         expect(gate.getView('run-auto-banner').bannerLabel).toBe('Round 1 — Goatman Three’s turn');
         gate.observeVisibleLength(34);
         expect(gate.getView('run-auto-banner').bannerLabel).toBe('Round 1 — Goatman Three’s turn');
+    });
+
+    it('gates live preview slices ahead of an older durable checkpoint and arms beginRun for queued turns', () => {
+        const gate = createCombatSliceGate();
+        gate.beginRun('run-queued', { chatId: 'chat-1' });
+        const s0 = 'Lysandra fires.';
+        const s1 = 'Drone Nine claws (24/31 HP).';
+        const s2 = 'Brood Five bites (20/31 HP).';
+        const s3 = 'Drone Eighteen rakes (15/31 HP).';
+        const s4 = 'Drone Four crits (7/31 HP).';
+        const slices = [];
+        let cursor = 0;
+        for (const [idx, text] of [s0, s1, s2, s3].entries()) {
+            slices.push({ index: idx, start: cursor, end: cursor + text.length, label: `Slice ${idx}` });
+            cursor += text.length + 2;
+        }
+        const previewMes = [s0, s1, s2, s3, s4].join('\n\n');
+
+        // User advanced to slice 2 while durable snapshot only knew about [0, 1].
+        gate.observeRun(makeRun({
+            id: 'run-queued',
+            mes: [s0, s1, s2].join('\n\n'),
+            slices: slices.slice(0, 2),
+            currentSlice: { index: 2, start: slices[2].start, label: 'Slice 2' },
+        }), { renderMessage: true, smoothStreaming: true });
+        expect(gate.advanceSlice()).toBe(true);
+        expect(gate.advanceSlice()).toBe(true);
+        expect(gate.getView('run-queued').revealedIndex).toBe(2);
+
+        // Live preview arrives with slices [0..3] and Slice 4 prose before durable poll catches up.
+        const previewRun = makeRun({
+            id: 'run-queued',
+            mes: previewMes,
+            slices,
+            currentSlice: { index: 4, start: cursor, label: 'Slice 4' },
+        });
+        const view = gate.observeRun(previewRun, { renderMessage: true, messageRun: previewRun, smoothStreaming: true });
+        expect(view.gated).toBe(true);
+        expect(view.revealedIndex).toBe(2);
+        expect(gate.gateRunForDisplay(previewRun).draft.payload.mes).toBe([s0, s1, s2].join('\n\n'));
+
+        const coreScript = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
+        expect(coreScript).toContain('combatSliceGate.observeRun(run, { renderMessage, messageRun: run');
+        expect(coreScript).not.toContain('combatSliceGate.observeRun(durableRun || run');
+        expect(coreScript).toContain('pendingObservedGeneration = runId ? { runId, chatId } : null');
+        expect(coreScript).toContain('clampTarget: Boolean(gateView?.gated)');
     });
 });

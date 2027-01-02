@@ -161,6 +161,21 @@ test('smooth streaming ignores stale shorter checkpoints and drains before the f
     expect(committed).toHaveBeenCalledTimes(1);
 });
 
+test('smooth streaming clamps buffered targetText when clampTarget is set for combat slice gating', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+    display.show('run-clamp', 'Slice 0.\n\nSlice 1.\n\nSlice 2.', '', render, { live: true });
+    jest.advanceTimersByTime(40);
+    expect(render.mock.calls.at(-1)[0].length).toBeLessThan('Slice 0.'.length);
+
+    display.show('run-clamp', 'Slice 0.', '', render, { live: true, clampTarget: true });
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Slice 0.');
+});
+
 test.each(['', 'The gate'])('smooth streams a committed reply after a missing or partial preview (%j)', preview => {
     const display = createGenerationDraftDisplay({ getSmoothStreaming: () => ({ enabled: true, speed: 50 }) });
     const render = jest.fn();
