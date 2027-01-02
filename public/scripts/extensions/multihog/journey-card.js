@@ -70,8 +70,8 @@ export function renderJourney(root, message, live, streaming) {
         node.textContent = label;
         card.append(node);
     }
-    const choices = text.querySelector('.rt-cyoa-choices, choices, button[data-cyoa-bound]');
-    if (choices) choices.before(card);
+    const anchor = text.querySelector('.rt-cyoa-choices, choices, button[data-cyoa-bound], .rt-status-raw, .rt-status-strip');
+    if (anchor) anchor.before(card);
     else text.append(card);
     return card;
 }

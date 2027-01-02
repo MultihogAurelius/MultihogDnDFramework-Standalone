@@ -1982,8 +1982,11 @@ export const multihogReady = (async function init() {
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
             if (!streaming && message?.message_id) spectatorUi?.notifyMessageAdded(message.message_id);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
-            const journey = renderJourney(messageElement, message, generationUpdate, streaming);
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);
+            if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
+                decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());
+            }
+            const journey = renderJourney(messageElement, message, generationUpdate, streaming);
             const resumeJourney = journey && messageElement.dataset.journeyPresentation === journey.dataset.runId;
             if ((generationUpdate || resumeJourney) && messageElement?.querySelectorAll) {
                 // Drafts can reach the choice tags before the committed journey metadata arrives.
@@ -2009,9 +2012,6 @@ export const multihogReady = (async function init() {
                 messageElement.querySelectorAll('.mes_text .mh-combat-turn').forEach((turn, idx) => {
                     applyRevealIn(messageElement, 'turn' + idx, [turn]);
                 });
-            }
-            if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
-                decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());
             }
             if (generationUpdate && !streaming) void refreshDebugViewer([message]);
         });

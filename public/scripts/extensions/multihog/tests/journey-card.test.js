@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { journeyLines, renderJourney, journeyTiming, presentJourney } from '../journey-card.js';
 
@@ -41,9 +42,11 @@ test('Smooth Stream replay starts a fresh entrance for the same saved journey', 
     expect(journeyTiming('replay', true, false, 6000)).toEqual({ elapsed: 0, duration: 1625, remaining: 4625 });
 });
 
-test.each([true, false])('places the full journey before choices or after prose (live=%s)', live => {
+test.each([true, false])('places the full journey before choices, status footer, or after prose (live=%s)', live => {
+    const anchorSelector = '.rt-cyoa-choices, choices, button[data-cyoa-bound], .rt-status-raw, .rt-status-strip';
     const choices = { before: vi.fn() };
-    const text = { querySelector: vi.fn().mockReturnValueOnce(choices), append: vi.fn() };
+    const statusFooter = { before: vi.fn() };
+    const text = { querySelector: vi.fn().mockReturnValueOnce(choices).mockReturnValueOnce(statusFooter).mockReturnValueOnce(null), append: vi.fn() };
     const root = { querySelector: selector => selector === '.mes_text' ? text : null };
     const message = { extra: { journey: { runId: 'placement', km: 2, minutes: 20 } } };
     vi.stubGlobal('document', { createElement: tag => ({ tag, dataset: {}, append: vi.fn() }) });
@@ -51,12 +54,31 @@ test.each([true, false])('places the full journey before choices or after prose 
         const card = renderJourney(root, message, live, false);
         expect(card.tag).toBe('section');
         expect(card.append).toHaveBeenCalledTimes(3);
+        expect(text.querySelector).toHaveBeenNthCalledWith(1, anchorSelector);
         expect(choices.before).toHaveBeenCalledWith(card);
-        const withoutChoices = renderJourney(root, message, live, false);
-        expect(text.append).toHaveBeenCalledWith(withoutChoices);
+        const beforeFooter = renderJourney(root, message, live, false);
+        expect(text.querySelector).toHaveBeenNthCalledWith(2, anchorSelector);
+        expect(statusFooter.before).toHaveBeenCalledWith(beforeFooter);
+        const withoutAnchors = renderJourney(root, message, live, false);
+        expect(text.querySelector).toHaveBeenNthCalledWith(3, anchorSelector);
+        expect(text.append).toHaveBeenCalledWith(withoutAnchors);
     } finally {
         vi.unstubAllGlobals();
     }
+});
+
+test('decorates the status footer before rendering the journey card in index.js', () => {
+    const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    const start = source.indexOf('registerMessageRenderHandler(');
+    expect(start).toBeGreaterThan(-1);
+    const end = source.indexOf('handleCommittedGenerationEvents =', start);
+    expect(end).toBeGreaterThan(start);
+    const handlerBody = source.slice(start, end);
+    const footerIndex = handlerBody.indexOf('decorateStatusFooter(');
+    const journeyIndex = handlerBody.indexOf('renderJourney(');
+    expect(footerIndex).toBeGreaterThan(-1);
+    expect(journeyIndex).toBeGreaterThan(-1);
+    expect(footerIndex).toBeLessThan(journeyIndex);
 });
 
 test('the encounter marks the stop before the remaining distance', () => {
