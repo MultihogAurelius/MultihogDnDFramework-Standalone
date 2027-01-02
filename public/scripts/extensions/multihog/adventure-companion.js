@@ -1182,7 +1182,7 @@ function session() {
                 }
                 return;
             }
-            await refreshDatabaseCampaign(chatId, { force: true });
+            await refreshDatabaseCampaign(chatId);
             if (resolveActiveChatId() !== chatId) return;
             loadCompanionForChat(chatId);
             renderTranscript();
@@ -1241,7 +1241,17 @@ async function sendMessage() {
     } catch (error) {
         console.error('[CHAT]', error);
         toastr.error(error.message || 'Companion could not be started.', 'CHAT');
-        if (!session().run) setBusy(false);
+        const chatId = resolveActiveChatId();
+        if (chatId && error?.code === 'REVISION_CONFLICT') {
+            try {
+                await refreshDatabaseCampaign(chatId);
+                if (resolveActiveChatId() === chatId) {
+                    loadCompanionForChat(chatId);
+                    renderTranscript({ preserveScroll: true });
+                }
+            } catch { /* best-effort revision sync */ }
+        }
+        if (!session().blocked) setBusy(false);
     }
 }
 

@@ -6,7 +6,7 @@ import { emptyWorld } from '../lorebooks/spatial-world.js';
 import crypto from 'node:crypto';
 import { captureGroupSpeaker, loadCharacter, resolveNarratorName } from '../multihog/prompt-sources.js';
 import { validForegroundInstruction } from '../../public/scripts/multihog/foreground-instruction.js';
-import { assertNoCompanionRun, finishCompanionRun, owningCompanionRun, saveCompanionProgress } from '../multihog/companion-run.js';
+import { assertNoMutatingCompanionRun, finishCompanionRun, owningCompanionRun, saveCompanionProgress } from '../multihog/companion-run.js';
 import { formatPlayerTurnCommentary } from '../../public/scripts/multihog/companion-contract.js';
 import { isLevelUpPrompt } from '../../public/scripts/multihog/level-up-contract.js';
 import fs from 'node:fs';
@@ -490,7 +490,7 @@ export class ChatStateRepository {
     }
 
     #assertNoUnresolvedGeneration(chatId, companionOwnerId = null) {
-        assertNoCompanionRun(this.database, chatId, companionOwnerId);
+        assertNoMutatingCompanionRun(this.database, chatId, companionOwnerId);
         const run = this.database.prepare(`SELECT id, status FROM multihog_generation_runs
             WHERE chat_id = ? AND status NOT IN ('finalized', 'failed', 'aborted')
             ORDER BY created_at DESC LIMIT 1`).get(chatId);
@@ -2370,7 +2370,7 @@ export class ChatStateRepository {
             // rejected by its own jobs or allocate a second set of identities.
             this.#verifyLoadToken(loadToken, id, expectedRevision);
             if (companion) owningCompanionRun(this.database, companion.runId, companion.leaseToken);
-            assertNoCompanionRun(this.database, id, companion?.runId);
+            assertNoMutatingCompanionRun(this.database, id, companion?.runId);
             const chat = this.#chatRow(id);
             if (Number(chat.revision) !== expectedRevision) {
                 throw new ChatRevisionConflictError(expectedRevision, Number(chat.revision));
@@ -2979,7 +2979,9 @@ export class ChatStateRepository {
                     ))
                 ) ORDER BY created_at DESC, id DESC`).all(id, targetRunId);
             const companions = this.database.prepare(`SELECT id, output_json FROM multihog_utility_runs
-                WHERE chat_id = ? AND caller_id = 'companion-turn' AND status IN ('queued', 'running', 'waiting_retry')`).all(id);
+                WHERE chat_id = ? AND caller_id = 'companion-turn' AND status IN ('queued', 'running', 'waiting_retry')
+                  AND (coalesce(json_extract(output_json, '$.phase'), 'model') IN ('actions', 'waiting')
+                      OR coalesce(json_extract(output_json, '$.actionCount'), 0) > 0)`).all(id);
             const activeRun = generations.find(entry => !entry.selectedVariantId) || (runRow.selectedVariantId ? null : runRow);
             const target = findCombatRetryTarget(this.database, id, { activeRun });
             const now = Date.now();

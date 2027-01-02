@@ -72,19 +72,20 @@ export async function startUtilityGeneration({
     fetchImpl,
     signal,
 } = {}) {
-    if (scope === 'campaign' && (!chatId || !expectedChatRevision)) {
+    const requiresChatRevision = scope === 'campaign' && callerId !== 'companion-turn';
+    if (scope === 'campaign' && (!chatId || (requiresChatRevision && !expectedChatRevision))) {
         const identity = getChatIdentity();
-        if (identity.state !== 'loaded' || !identity.chatId || !identity.revision) {
+        if (identity.state !== 'loaded' || !identity.chatId || (requiresChatRevision && !identity.revision)) {
             const error = new Error('A loaded SQLite chat is required for campaign utility generation.');
             error.code = 'LOAD_TOKEN_REQUIRED';
             throw error;
         }
         chatId ||= identity.chatId;
-        expectedChatRevision ||= identity.revision;
+        if (requiresChatRevision) expectedChatRevision ||= identity.revision;
     }
     const body = structuredClone({
         callerId, purpose, scope, chatId: scope === 'campaign' ? chatId : null,
-        expectedChatRevision: scope === 'campaign' ? expectedChatRevision : null,
+        expectedChatRevision: scope === 'campaign' ? (expectedChatRevision ?? null) : null,
         profileId, expectedProfileRevision, messages, tools, policy, intent, expectedGlobalRevision, expectedCampaignRevision,
         expectedTrackerRevision, expectedVisualRevision, expectedCompanionRevision, mutationId,
     });
@@ -92,7 +93,8 @@ export async function startUtilityGeneration({
     await flushNativeSettingsSource();
     signal?.throwIfAborted();
     if (scope === 'campaign' && view.state === 'loaded' && view.chatId === chatId
-        && (viewSignal.aborted || getChatIdentity().chatId !== chatId || getChatIdentity().revision !== expectedChatRevision)) {
+        && (viewSignal.aborted || getChatIdentity().chatId !== chatId
+            || (expectedChatRevision != null && getChatIdentity().revision !== expectedChatRevision))) {
         throw Object.assign(new Error('The campaign changed while saving native prompt sources.'), { code: 'CHAT_CHANGED' });
     }
     return requestJson('/api/multihog/utility/start', {

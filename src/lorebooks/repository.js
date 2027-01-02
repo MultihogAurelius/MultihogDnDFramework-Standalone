@@ -12,7 +12,7 @@ import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js
 import { isEffectEligibleSelectedVariant, isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
 import { renameBookList, renameBookMetadata, renameEntryBookReferences } from './book-references.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
-import { assertNoCompanionRun } from '../multihog/companion-run.js';
+import { assertNoMutatingCompanionRun } from '../multihog/companion-run.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
 import { deleteStoredMap, editStoredMapAsset, ensureMapSchema, hasStoredMap, MAP_TABLES, mappedEntryRowIds, readStoredMap, splitEmbeddedMap, upgradeEmbeddedMaps, writeStoredMap, mapFromLegacyExtension } from './map-store.js';
 import {
@@ -1886,7 +1886,7 @@ export class LorebookRepository {
 
     #assertScopeIdle(scopeId) {
         if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_utility_runs'").get()) {
-            try { assertNoCompanionRun(this.database, scopeId); }
+            try { assertNoMutatingCompanionRun(this.database, scopeId); }
             catch (error) { throw new LorebookError(error.message, error.code, error.status, error.details); }
         }
         if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_generation_runs'").get()

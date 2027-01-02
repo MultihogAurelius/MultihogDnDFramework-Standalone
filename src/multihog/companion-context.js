@@ -52,7 +52,7 @@ function historyFor(component) {
 }
 
 /** Freeze the committed context while queueUtilityRun owns its synchronous transaction. */
-export function buildCompanionPayload(intent, values, _main, { database, scope = 'campaign', chatId, components, inputRevisions }) {
+export function buildCompanionPayload(intent, values, _main, { database, scope = 'campaign', chatId, components, inputRevisions, campaignBusy = false }) {
     validateCompanionIntent(intent, scope);
     const settings = resolvePromptSettings(values);
     const preferences = settings.adventureCompanionPreferences || {};
@@ -155,8 +155,12 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
     if (choices.length > 50 || choices.some(choice => Buffer.byteLength(choice) > 32 * 1024)) fail('Committed choices exceed the Companion action bounds.');
     const choiceSnapshot = choices.length ? { messageId: tail.id, messageRevision: tail.revision,
         variantId: database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(tail.id)?.variant_id || null, choices } : null;
-    append('PLAYER ACTION CAPABILITY', `For an explicitly requested player turn, provide concise action_text and organic commentary.${choices.length
-        ? ` Alternatively use choice_index from these current committed choices:\n${choices.map((choice, index) => `${index + 1}. ${choice}`).join('\n')}` : ' No indexed choices are supplied.'}`);
+    if (campaignBusy) {
+        append('CAMPAIGN TURN IN PROGRESS', 'A campaign turn or background agent pass is currently running for this chat. You are viewing the latest committed snapshot from before the active work finishes. Answer questions, explain rules, and discuss tactics normally, but all five campaign-mutating actions (State Tracker, Lorebook Agent, Map Updater, acting for the player, and opening generation) are temporarily unavailable until the active turn settles. If the player asks you to change campaign state or submit a turn right now, let them know to ask again once the current turn finishes.');
+    } else {
+        append('PLAYER ACTION CAPABILITY', `For an explicitly requested player turn, provide concise action_text and organic commentary.${choices.length
+            ? ` Alternatively use choice_index from these current committed choices:\n${choices.map((choice, index) => `${index + 1}. ${choice}`).join('\n')}` : ' No indexed choices are supplied.'}`);
+    }
     const history = historyFor(components.companion);
     inputRevisions.companion = components.companion.revision;
     const profiles = {};
@@ -166,12 +170,34 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
         profiles[kind] = { id: row.id, name: row.name, provider: row.provider, revision: Number(row.revision),
             config: JSON.parse(row.config_json), secretRefs: JSON.parse(row.secret_refs_json) };
     }
+    const snapshotRevisions = {
+        chat: inputRevisions.chat,
+        campaignConfig: components['campaign-config'].revision,
+        tracker: components.tracker.revision,
+        loreScopeId: scopeId,
+        loreScope: inputRevisions.companionLore.revision,
+        mapId: inputRevisions.companionLore.mapId,
+        mapRevision: inputRevisions.companionLore.mapRevision,
+    };
+    const allowedActions = campaignBusy ? {
+        command_state_tracker: false,
+        command_lorebook_agent: false,
+        command_map_updater: false,
+        act_for_user: false,
+        generate_opening: false,
+    } : {
+        command_state_tracker: settings.enabled && !settings.paused,
+        command_lorebook_agent: isLorebookAgentRuntimeActive(settings) && !settings.paused,
+        command_map_updater: isLocationMappingEnabled(settings) && !settings.paused,
+        act_for_user: true,
+        generate_opening: !tail,
+    };
     return { messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: intent.text.trim() }],
-        tools: structuredClone(COMPANION_ACTION_TOOLS.filter(tool => !tail || tool.function.name !== 'generate_opening')), policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
+        tools: campaignBusy ? [] : structuredClone(COMPANION_ACTION_TOOLS.filter(tool => !tail || tool.function.name !== 'generate_opening')),
+        policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
             resultContract: COMPANION_CONTRACT, companionRevision: components.companion.revision + 1, profiles,
-            allowedActions: { command_state_tracker: settings.enabled && !settings.paused,
-                command_lorebook_agent: isLorebookAgentRuntimeActive(settings) && !settings.paused,
-                command_map_updater: isLocationMappingEnabled(settings) && !settings.paused, act_for_user: true,
-                generate_opening: !tail },
+            ...(campaignBusy ? { campaignBusyAtQueue: true } : {}),
+            snapshotRevisions,
+            allowedActions,
             choiceSnapshot, playerName: resolveCampaignPlayer(components.tracker.value).name || 'Player' } };
 }

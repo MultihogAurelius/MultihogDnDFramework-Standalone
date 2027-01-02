@@ -74,6 +74,7 @@ export class GenerationCoordinator {
         this.running = false;
         this.stopped = false;
         this.inFlight = new Map();
+        this.companionInFlight = new Map();
         this.imageInFlight = new Map();
     }
 
@@ -246,11 +247,26 @@ export class GenerationCoordinator {
                 completed++;
             }
         }
-        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
-            const run = this.repository.claimNextUtilityRun({ leaseMs: UTILITY_GENERATION_LEASE_MS });
+        // Independent Companion lane: conversational Q&A streams concurrently alongside
+        // Narrator/combat and post-turn jobs without occupying the main agent slot.
+        if (completed < limit && this.canExecuteNarrator && !this.companionInFlight.size) {
+            const run = this.repository.claimNextUtilityRun({
+                callerId: 'companion-turn', leaseMs: UTILITY_GENERATION_LEASE_MS,
+            });
             if (run) {
                 const controller = new AbortController();
-                const execution = this.#runUtility(run, controller);
+                const execution = this.#runUtility(run, controller, this.companionInFlight);
+                this.companionInFlight.set(run.id, { execution, controller, type: 'utility' });
+                completed++;
+            }
+        }
+        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+            const run = this.repository.claimNextUtilityRun({
+                excludeCallerIds: ['companion-turn'], leaseMs: UTILITY_GENERATION_LEASE_MS,
+            });
+            if (run) {
+                const controller = new AbortController();
+                const execution = this.#runUtility(run, controller, this.inFlight);
                 this.inFlight.set(run.id, { execution, controller, type: 'utility' });
                 completed++;
             }
@@ -261,8 +277,12 @@ export class GenerationCoordinator {
     async waitForIdle() {
         while (true) {
             const started = this.runOnce();
-            if (this.inFlight.size || this.imageInFlight.size) {
-                await Promise.allSettled([...this.inFlight.values(), ...this.imageInFlight.values()].map(value => value?.execution || value));
+            if (this.inFlight.size || this.companionInFlight.size || this.imageInFlight.size) {
+                await Promise.allSettled([
+                    ...this.inFlight.values(),
+                    ...this.companionInFlight.values(),
+                    ...this.imageInFlight.values(),
+                ].map(value => value?.execution || value));
             } else if (!started) {
                 break;
             }
@@ -361,7 +381,7 @@ export class GenerationCoordinator {
         }
     }
 
-    async #runUtility(run, controller) {
+    async #runUtility(run, controller, lane = this.inFlight) {
         const signal = controller.signal;
         const renewLease = () => this.repository.renewUtilityLease({
             runId: run.id, leaseToken: run.leaseToken, leaseMs: UTILITY_GENERATION_LEASE_MS,
@@ -418,7 +438,7 @@ export class GenerationCoordinator {
             }
         } finally {
             clearInterval(heartbeat);
-            this.inFlight.delete(run.id);
+            lane.delete(run.id);
         }
     }
 
@@ -447,7 +467,9 @@ export class GenerationCoordinator {
 
     abortUtility(runId, mutationId) {
         const result = this.repository.abortUtilityRun({ runId, mutationId });
-        this.inFlight.get(String(runId || ''))?.controller?.abort();
+        const key = String(runId || '');
+        this.inFlight.get(key)?.controller?.abort();
+        this.companionInFlight.get(key)?.controller?.abort();
         for (const jobId of result.childJobIds || []) this.inFlight.get(jobId)?.controller?.abort();
         return result;
     }
@@ -509,6 +531,9 @@ export class GenerationCoordinator {
         for (const [id, value] of this.inFlight) {
             if (cancelled.has(value.type === 'utility' ? id : value.runId)) value.controller.abort();
         }
+        for (const [id, value] of this.companionInFlight) {
+            if (cancelled.has(id)) value.controller.abort();
+        }
     }
 
     start() {
@@ -534,6 +559,7 @@ export class GenerationCoordinator {
         this.stopped = true;
         this.#agentPreviews.clear();
         for (const value of this.inFlight.values()) value?.controller?.abort?.();
+        for (const value of this.companionInFlight.values()) value?.controller?.abort?.();
         for (const value of this.imageInFlight.values()) value.controller.abort();
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;

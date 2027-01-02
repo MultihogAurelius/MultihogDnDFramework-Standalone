@@ -139,16 +139,51 @@ describe('committed Companion prompt context', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'companion').revision).toBe(1);
         expect(queued().status).toBe('queued');
     });
-    test('queued context survives restart and blocks conflicting component edits', () => {
+    test('queued context survives restart, protects Companion transcript, and allows non-Companion campaign writes until mutating actions begin', () => {
         const before = queued();
-        expect(() => write('tracker', { currentMemo: 'Conflicting memo.' })).toThrow(expect.objectContaining({ code: 'COMPANION_IN_PROGRESS' }));
         expect(() => write('companion', { adventureCompanion: { history: [] } })).toThrow(expect.objectContaining({ code: 'COMPANION_IN_PROGRESS' }));
+        expect(write('tracker', { currentMemo: 'Concurrent combat memo update.' }).revision).toBe(2);
         multihog.close();
         multihog = new MultihogRepository(directories.root);
         const after = multihog.getUtilityRun(before.id);
         expect(after.messages).toEqual(before.messages);
         expect(after.inputRevisions).toEqual(before.inputRevisions);
         expect(multihog.queueUtilityRun(request()).runId).toBe(before.id);
+    });
+    test('queues cleanly while a campaign generation is streaming without requiring browser chat or tracker revisions', () => {
+        chats.queueGeneration({
+            chatId: chat.chatId,
+            expectedRevision: chat.revision,
+            loadToken: chat.loadToken,
+            mutationId: 'streaming-combat-turn',
+            userMessage: { is_user: true, mes: 'I swing my broadsword!' },
+            profileId: profile.id,
+        });
+        write('tracker', { currentMemo: '[CHARACTER]\nMid-combat batch 1 HP update.\n[/CHARACTER]' });
+        const run = multihog.getUtilityRun(multihog.queueUtilityRun({
+            callerId: 'companion-turn',
+            purpose: 'Adventure Companion',
+            scope: 'campaign',
+            chatId: chat.chatId,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            expectedGlobalRevision: multihog.getComponent('global', 'current', 'global-config').revision,
+            expectedCompanionRevision: 1,
+            intent: { kind: 'companion-turn', text: 'How does flanking work right now?' },
+            mutationId: 'companion-during-combat',
+        }).runId);
+        expect(run.status).toBe('queued');
+        expect(run.tools).toEqual([]);
+        expect(run.policy.campaignBusyAtQueue).toBe(true);
+        expect(run.policy.allowedActions).toEqual({
+            command_state_tracker: false,
+            command_lorebook_agent: false,
+            command_map_updater: false,
+            act_for_user: false,
+            generate_opening: false,
+        });
+        expect(run.messages[0].content).toContain('--- CAMPAIGN TURN IN PROGRESS ---');
+        expect(run.messages[0].content).toContain('Mid-combat batch 1 HP update.');
     });
     test('map context reveals only player knowledge, not private rooms or hidden occupants', () => {
         const map = serializeDungeonMapDocument({ version: 3, site: 'Abbey', areas: [

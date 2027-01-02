@@ -152,6 +152,28 @@ describe('detachable durable Companion viewer', () => {
         await session.submit('Retry');
         expect(session.run.status).toBe('succeeded');
     });
+    it('clears session on definitive 4xx start rejection in a loaded chat so the next send is not blocked', async () => {
+        const conflict = Object.assign(new Error('Multihog component revision conflict.'), { status: 409, code: 'REVISION_CONFLICT' });
+        api.start.mockRejectedValueOnce(conflict);
+        await expect(session.submit('During combat')).rejects.toThrow('revision conflict');
+        expect(session.run).toBeNull();
+        expect(session.blocked).toBe(false);
+        expect(api.view.onStatus).toHaveBeenLastCalledWith(null, null);
+
+        api.start.mockResolvedValueOnce({ runId: 'run-next' });
+        api.read.mockResolvedValueOnce({ id: 'run-next', chatId: 'alpha', status: 'succeeded', output: { content: 'Ready now' } });
+        await expect(session.submit('Follow-up')).resolves.toBeUndefined();
+        expect(session.run.status).toBe('succeeded');
+    });
+    it('discovers the active run instead of stranding the session when start fails with COMPANION_IN_PROGRESS', async () => {
+        const inProgress = Object.assign(new Error('Companion already running.'), { status: 409, code: 'COMPANION_IN_PROGRESS' });
+        api.discover.mockResolvedValueOnce({ id: 'other-tab-run', chatId: 'alpha', status: 'running' });
+        api.start.mockRejectedValueOnce(inProgress);
+        await expect(session.submit('Hi')).rejects.toThrow('Companion already running.');
+        await settle();
+        expect(api.discover).toHaveBeenCalledWith('alpha', {});
+        expect(session.run?.id).toBe('other-tab-run');
+    });
 });
 
 describe('typed Companion intent capture', () => {
@@ -159,15 +181,19 @@ describe('typed Companion intent capture', () => {
         const chat = { state: 'loaded', chatId: 'alpha', revision: 7 };
         const preferences = { adventureCompanionConnectionSource: 'profile', adventureCompanionConnectionProfileId: 'companion',
             adventureCompanionCompletionPresetId: 'gentle', adventureCompanionMaxTokens: 2000, connectionProfileId: 'tracker' };
-        const read = vi.fn((component, { fields }) => ({ scopeId: 'alpha', revision: 3, value: Object.fromEntries(fields.map(key => [key, preferences[key]])) }));
-        return { chat, read, flush: vi.fn().mockResolvedValue({}), identity: () => chat,
+        const revisions = { 'global-config': 3, 'campaign-config': 3, tracker: 3, companion: 3 };
+        const read = vi.fn((component, { fields }) => ({ scopeId: 'alpha', revision: revisions[component] ?? 3, value: Object.fromEntries(fields.map(key => [key, preferences[key]])) }));
+        return { chat, revisions, read, flush: vi.fn().mockResolvedValue({}), identity: () => chat,
             getHeaders: () => ({ 'X-CSRF-Token': 'test' }),
             resolveProfile: vi.fn().mockResolvedValue({ id: 'saved', revision: 4 }) };
     }
-    it('queues no prompt, transcript, configuration or secret values', async () => {
+    it('queues no prompt, transcript, configuration, secret values or volatile combat revisions', async () => {
         const f = fixture(), request = await captureCompanionRequest('Hi', f);
-        expect(request).toMatchObject({ callerId: 'companion-turn', expectedChatRevision: 7, expectedGlobalRevision: 3,
-            expectedTrackerRevision: 3, expectedCompanionRevision: 3, intent: { kind: 'companion-turn', text: 'Hi' } });
+        expect(request).toMatchObject({ callerId: 'companion-turn', chatId: 'alpha', expectedGlobalRevision: 3,
+            expectedCompanionRevision: 3, intent: { kind: 'companion-turn', text: 'Hi' } });
+        expect(request.expectedChatRevision).toBeUndefined();
+        expect(request.expectedCampaignRevision).toBeUndefined();
+        expect(request.expectedTrackerRevision).toBeUndefined();
         expect(request.messages).toBeUndefined(); expect(request.policy).toBeUndefined(); expect(request.tools).toBeUndefined();
         expect(Object.keys(request.intent.profiles)).toHaveLength(10);
         expect(request.intent.profiles['party-recruitment']).toEqual(request.intent.profiles.narrator);
@@ -175,6 +201,20 @@ describe('typed Companion intent capture', () => {
         expect(request.intent.profiles['spatial-agent']).toEqual(request.intent.profiles.narrator);
         expect(f.resolveProfile).toHaveBeenCalledTimes(2);
         expect(f.resolveProfile.mock.calls[0][0].settings).toEqual({ connectionSource: 'profile', connectionProfileId: 'companion', completionPresetId: 'gentle', maxTokens: 2000 });
+    });
+    it('tolerates chat and tracker revision advances while combat streams during profile capture', async () => {
+        const f = fixture();
+        f.resolveProfile.mockImplementation(async () => {
+            f.chat.revision = 9;
+            f.revisions.tracker = 8;
+            f.revisions['campaign-config'] = 5;
+            return { id: 'saved', revision: 4 };
+        });
+        await expect(captureCompanionRequest('Rules check mid-combat', f)).resolves.toMatchObject({
+            chatId: 'alpha',
+            expectedGlobalRevision: 3,
+            expectedCompanionRevision: 3,
+        });
     });
     it('rejects navigation during profile capture', async () => {
         const f = fixture(); f.resolveProfile.mockImplementation(async () => { f.chat.chatId = 'beta'; return { id: 'saved', revision: 4 }; });

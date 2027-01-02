@@ -7,9 +7,15 @@ import { companionActionArgs, normalizeCompanionAction, parseCompanionFallbackAc
 
 import { campaignOpeningInstruction } from '../../public/scripts/multihog/campaign-opening.js';
 import { readVisibleScopedCatalog } from './adventure-generation.js';
+import { assertCompanionSnapshotFresh } from './companion-run.js';
 
 const labels = { generate_opening: 'Opening scene', command_state_tracker: 'State Tracker', command_lorebook_agent: 'Lorebook Agent', command_map_updater: 'Map Updater', act_for_user: 'Player turn' };
-const unavailable = new Set(['CHARACTER_REQUIRED', 'COMPANION_PROFILE_REQUIRED', 'COMPANION_CHOICE_CONFLICT', 'MAP_SITE_REQUIRED', 'MAP_SITE_AMBIGUOUS', 'MAP_SCOPE_CONFLICT']);
+const unavailable = new Set([
+    'CHARACTER_REQUIRED', 'COMPANION_PROFILE_REQUIRED', 'COMPANION_CHOICE_CONFLICT',
+    'MAP_SITE_REQUIRED', 'MAP_SITE_AMBIGUOUS', 'MAP_SCOPE_CONFLICT',
+    'GENERATION_IN_PROGRESS', 'TURN_BARRIER_PENDING', 'TURN_BARRIER_FAILED',
+    'COMPANION_STALE_SNAPSHOT', 'REVISION_CONFLICT',
+]);
 const invalid = message => new MultihogStateError(message, 'INVALID_COMPANION_OUTPUT', 422);
 
 function validateAction(action) {
@@ -56,9 +62,13 @@ export async function executeCompanionStep({ repository, chats, run, provider, r
         if (run.policy.allowedActions?.[action.name] === false) {
             return consume({ action: labels[action.name], success: false, status: 'unavailable',
                 message: run.policy.temporary ? 'This action requires an active chat.'
-                    : action.name === 'generate_opening' ? 'Opening scenes require an empty chat.' : 'This component is disabled or paused.' });
+                    : run.policy.campaignBusyAtQueue ? 'Unavailable while a campaign turn or background job is running. Ask again once the current turn finishes.'
+                        : action.name === 'generate_opening' ? 'Opening scenes require an empty chat.' : 'This component is disabled or paused.' });
         }
         try {
+            if (!progress.results.some(result => result.success)) {
+                assertCompanionSnapshotFresh(repository.database, run);
+            }
             const owner = { runId: run.id, leaseToken: run.leaseToken };
             if (action.name === 'generate_opening') {
                 if (!run.policy.allowedActions?.generate_opening || progress.results.some(result => !result.success)) {

@@ -5,6 +5,12 @@ import { getActiveCompanionGeneration, getUtilityGeneration, startUtilityGenerat
 const FRAME_MS = 1000 / 60;
 const LIVE_REVEAL_MS = 180;
 const LIVE_BURST_THRESHOLD = 24;
+const DEFINITIVE_CLIENT_REJECTION_CODES = new Set(['LOAD_TOKEN_REQUIRED', 'CHAT_CHANGED', 'REVISION_CONFLICT']);
+
+function isDefinitivePreQueueRejection(error) {
+    if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) return true;
+    return DEFINITIVE_CLIENT_REJECTION_CODES.has(error?.code);
+}
 
 function previewText(value) {
     return typeof value === 'string' ? value : String(value?.content || '');
@@ -172,9 +178,10 @@ export function createCompanionSession({ identity = getChatIdentity, discover = 
             await refresh(session.chatId, ...(temporary ? [{ stage: 'queued', temporary: true, text: request.intent?.text ?? text, runId: queued.runId }] : []));
             await update(session, await read(queued.runId, options()));
         } catch (error) {
-            if (temporary && !session.runId) {
+            if (!session.runId && (temporary || isDefinitivePreQueueRejection(error))) {
                 if (active === session) active = null;
                 view.onStatus?.(null, null);
+                if (!temporary && error?.code === 'COMPANION_IN_PROGRESS') void open();
             } else if (owns(session)) {
                 session.error = error;
                 display(session);
@@ -205,5 +212,12 @@ export function createCompanionSession({ identity = getChatIdentity, discover = 
         } catch (error) { if (owns(session)) { session.error = error; display(session); } }
         finally { session.acting = false; }
     }
-    return { open, submit, act, detach, get run() { return active?.run || null; } };
+    return {
+        open,
+        submit,
+        act,
+        detach,
+        get run() { return active?.run || null; },
+        get blocked() { return Boolean(preparing || active?.error || active?.run && !['succeeded', 'cancelled'].includes(active.run.status)); },
+    };
 }

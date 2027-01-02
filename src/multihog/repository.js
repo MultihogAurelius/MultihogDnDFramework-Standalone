@@ -10,7 +10,7 @@ import zlib from 'node:zlib';
 import { cancelExpiredProviderAccounting, recordProviderAccounting, readProviderAccounting } from './provider-accounting-store.js';
 import { NATIVE_WORLD_PROFILE_ID, readNativeGenerationProfile } from './native-profile-capture.js';
 import { reconcileMemoActorBindings, memoHistoryValue, memoHistoryText, decodeMemoHistory, prepareMemoActorRename, validateMemoActorBindings } from './memo-actors.js';
-import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
+import { appendCompanionTranscript, assertNoCompanionRun, assertNoMutatingCompanionRun, finishCompanionRun, hasActiveCampaignGeneration, saveCompanionProgress } from './companion-run.js';
 import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -964,11 +964,8 @@ export class MultihogRepository {
 
     #assertCampaignIdle(chatId) {
         this.#assertChatScope(chatId);
-        assertNoCompanionRun(this.database, chatId);
-        if (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
-            AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(chatId)
-            || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
-                AND status NOT IN ('succeeded', 'waived', 'cancelled', 'failed') LIMIT 1`).get(chatId)) {
+        assertNoMutatingCompanionRun(this.database, chatId);
+        if (hasActiveCampaignGeneration(this.database, chatId)) {
             throw new MultihogStateError('Wait for this campaign\'s jobs to finish, or stop them, before changing its state.', 'GENERATION_IN_PROGRESS', 409);
         }
     }
@@ -2169,7 +2166,10 @@ export class MultihogRepository {
                 committed = true;
                 return response;
             }
-            if (scope === CAMPAIGN_SCOPE) assertNoCompanionRun(this.database, scopeId);
+            if (scope === CAMPAIGN_SCOPE) {
+                if (component === MULTIHOG_COMPONENTS.COMPANION) assertNoCompanionRun(this.database, scopeId);
+                else assertNoMutatingCompanionRun(this.database, scopeId);
+            }
             // Extend the rest's effect across casters without absorbing intervening edits.
             if (restRunId !== undefined) {
                 const rest = typeof restRunId === 'string' && this.database.prepare(`SELECT r.selected_variant_id AS owner,
@@ -2473,15 +2473,17 @@ export class MultihogRepository {
                     throw new MultihogRevisionConflictError(expectedProfileRevision, Number(profile.revision));
                 }
                 let inputRevisions = { profile: Number(profile.revision) };
+                const liveCompanionSnapshot = intentSpec?.companion === 'campaign' && scope === CAMPAIGN_SCOPE;
                 if (scope === CAMPAIGN_SCOPE) {
-                    if (!cleanChatId || !Number.isInteger(expectedChatRevision) || expectedChatRevision < 1) {
+                    if (!cleanChatId || (!liveCompanionSnapshot && (!Number.isInteger(expectedChatRevision) || expectedChatRevision < 1))
+                        || (liveCompanionSnapshot && expectedChatRevision != null && (!Number.isInteger(expectedChatRevision) || expectedChatRevision < 1))) {
                         throw new MultihogStateError('Campaign utility generation requires chatId and expectedChatRevision.',
                             'REVISION_CONTRACT_REQUIRED', 428);
                     }
                     const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL')
                         .get(cleanChatId);
                     if (!chat) throw new MultihogStateError('Chat not found.', 'CHAT_NOT_FOUND', 404);
-                    if (Number(chat.revision) !== expectedChatRevision) {
+                    if (expectedChatRevision != null && Number(chat.revision) !== expectedChatRevision) {
                         throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
                     }
                     inputRevisions = this.#generationInputRevisions(cleanChatId, profile.revision).revisions;
@@ -2496,10 +2498,13 @@ export class MultihogRepository {
                     if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
                     const components = { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: global };
                     let values = global.value;
+                    let campaignBusy = false;
                     inputRevisions.globalConfig = global.revision;
                     if (scope === CAMPAIGN_SCOPE) {
                         const campaign = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
-                        if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+                        if ((!liveCompanionSnapshot || expectedCampaignRevision != null) && campaign.revision !== expectedCampaignRevision) {
+                            throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
+                        }
                         components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG] = campaign;
                         inputRevisions.campaignConfig = campaign.revision;
                         values = { ...values, ...campaign.value };
@@ -2512,7 +2517,9 @@ export class MultihogRepository {
                     }
                     if (intentSpec.tracker && (intentSpec.tracker !== 'campaign' || scope === CAMPAIGN_SCOPE)) {
                         const tracker = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.TRACKER);
-                        if (tracker.revision !== expectedTrackerRevision) throw new MultihogRevisionConflictError(expectedTrackerRevision, tracker.revision);
+                        if ((!liveCompanionSnapshot || expectedTrackerRevision != null) && tracker.revision !== expectedTrackerRevision) {
+                            throw new MultihogRevisionConflictError(expectedTrackerRevision, tracker.revision);
+                        }
                         components.tracker = tracker;
                         inputRevisions.tracker = tracker.revision;
                     }
@@ -2523,7 +2530,9 @@ export class MultihogRepository {
                         inputRevisions.visual = visual.revision;
                     }
                     if (intentSpec.companion && (intentSpec.companion !== 'campaign' || scope === CAMPAIGN_SCOPE)) {
-                        this.#assertCampaignIdle(cleanChatId);
+                        this.#assertChatScope(cleanChatId);
+                        assertNoCompanionRun(this.database, cleanChatId);
+                        campaignBusy = hasActiveCampaignGeneration(this.database, cleanChatId);
                         const companion = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.COMPANION);
                         if (companion.revision !== expectedCompanionRevision) throw new MultihogRevisionConflictError(expectedCompanionRevision, companion.revision);
                         components.companion = companion;
@@ -2552,7 +2561,7 @@ export class MultihogRepository {
                         payload = { messages: prepared.messages, tools: prepared.tools, policy: prepared.policy };
                     } else {
                         payload = intentSpec.build(intent, values, main, { database: this.database, userRoot: this.userRoot,
-                            scope, chatId: cleanChatId, components, inputRevisions });
+                            scope, chatId: cleanChatId, components, inputRevisions, campaignBusy });
                     }
                     validateUtilityPayload(payload.messages, payload.tools, payload.policy);
                 }
@@ -2686,21 +2695,34 @@ export class MultihogRepository {
                 finishCompanionRun(this.database, { runId, leaseToken, content, progress, mutationId: `companion-finish:${runId}` }) });
     }
 
-    claimNextUtilityRun({ leaseMs = 3 * 60 * 1_000 } = {}) {
+    claimNextUtilityRun({ leaseMs = 3 * 60 * 1_000, callerId = null, excludeCallerIds = [] } = {}) {
         const now = Date.now();
+        const excluded = Array.isArray(excludeCallerIds) ? excludeCallerIds.map(id => String(id || '').trim()).filter(Boolean) : [];
+        const callerClause = callerId ? ' AND caller_id = ?'
+            : excluded.length ? ` AND caller_id NOT IN (${excluded.map(() => '?').join(', ')})` : '';
+        const callerArgs = callerId ? [String(callerId)] : excluded;
         const ready = this.database.prepare(`SELECT id, error_json FROM multihog_utility_runs
             WHERE status IN ('queued', 'waiting_retry')
               AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+              AND NOT (
+                  caller_id = 'companion-turn'
+                  AND json_extract(output_json, '$.phase') = 'waiting'
+                  AND EXISTS (
+                      SELECT 1 FROM multihog_generation_runs child
+                      WHERE child.id = json_extract(multihog_utility_runs.output_json, '$.childRunId')
+                        AND child.status NOT IN ('finalized', 'barrier_failed', 'failed', 'aborted')
+                  )
+              )${callerClause}
             ORDER BY CASE WHEN caller_id = 'level-up-agent' THEN 0 ELSE 1 END, created_at, id LIMIT 1`);
         const expired = this.database.prepare(`SELECT id FROM multihog_utility_runs
-            WHERE status = 'running' AND lease_expires_at <= ? LIMIT 1`).get(now);
-        if (!expired && !ready.get(now)) return null;
+            WHERE status = 'running' AND lease_expires_at <= ?${callerClause} LIMIT 1`).get(now, ...callerArgs);
+        if (!expired && !ready.get(now, ...callerArgs)) return null;
         const result = commitGenerationMutation(this, {
             mutationId: `utility-claim:${crypto.randomUUID()}`,
-            request: { action: 'utility.claim', leaseMs },
+            request: { action: 'utility.claim', leaseMs, ...(callerId ? { callerId } : {}), ...(excluded.length ? { excludeCallerIds: excluded } : {}) },
             apply: () => {
                 const expiredRuns = this.database.prepare(`SELECT * FROM multihog_utility_runs
-                    WHERE status = 'running' AND lease_expires_at <= ?`).all(now);
+                    WHERE status = 'running' AND lease_expires_at <= ?${callerClause}`).all(now, ...callerArgs);
                 for (const run of expiredRuns) {
                     cancelExpiredProviderAccounting(this.database, { utilityRunId: run.id, now });
                     this.#failUtilityWithinTransaction(run, {
@@ -2708,7 +2730,7 @@ export class MultihogRepository {
                         message: 'The utility worker did not finish before its lease expired.',
                     }, now);
                 }
-                const selected = ready.get(now);
+                const selected = ready.get(now, ...callerArgs);
                 if (!selected) return null;
                 const leaseToken = crypto.randomUUID();
                 const attempt = Number(this.database.prepare('SELECT attempt_count FROM multihog_utility_runs WHERE id = ?')

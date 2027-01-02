@@ -31,6 +31,50 @@ export function assertNoCompanionRun(database, chatId, ownerId = null) {
     if (row) throw new MultihogStateError('Finish, retry or cancel this campaign\'s Companion request before changing it.', 'COMPANION_IN_PROGRESS', 409, { runId: row.id });
 }
 
+export function assertNoMutatingCompanionRun(database, chatId, ownerId = null) {
+    const row = database.prepare(`SELECT id FROM multihog_utility_runs WHERE chat_id = ? AND caller_id = 'companion-turn'
+        AND status IN ('queued', 'running', 'waiting_retry', 'failed')
+        AND (coalesce(json_extract(output_json, '$.phase'), 'model') IN ('actions', 'waiting')
+            OR coalesce(json_extract(output_json, '$.actionCount'), 0) > 0)
+        AND (? IS NULL OR id <> ?) LIMIT 1`).get(chatId, ownerId, ownerId);
+    if (row) throw new MultihogStateError('Finish, retry or cancel this campaign\'s Companion request before changing it.', 'COMPANION_IN_PROGRESS', 409, { runId: row.id });
+}
+
+export function hasActiveCampaignGeneration(database, chatId) {
+    return Boolean(
+        database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
+            AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(chatId)
+        || database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
+            AND status NOT IN ('succeeded', 'waived', 'cancelled', 'failed') LIMIT 1`).get(chatId),
+    );
+}
+
+export function assertCompanionSnapshotFresh(database, run) {
+    if (hasActiveCampaignGeneration(database, run.chatId)) {
+        throw new MultihogStateError('A campaign turn or background job is currently running. Ask again once the current turn finishes.', 'GENERATION_IN_PROGRESS', 409);
+    }
+    const snap = run.policy?.snapshotRevisions;
+    if (!snap || typeof snap !== 'object') return;
+    const stale = () => {
+        throw new MultihogStateError('The campaign state changed while Companion was responding, so this action was skipped to avoid overwriting newer progress. Ask again against the updated state.', 'COMPANION_STALE_SNAPSHOT', 409);
+    };
+    const chatRow = database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(run.chatId);
+    if (!chatRow || Number(chatRow.revision) !== snap.chat) stale();
+    const componentRevision = name => Number(database.prepare(`SELECT revision FROM multihog_components
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = ?`).get(run.chatId, name)?.revision || 0);
+    if (componentRevision('campaign-config') !== snap.campaignConfig || componentRevision('tracker') !== snap.tracker) stale();
+    if (snap.loreScopeId !== undefined) {
+        const scopeRevision = Number(database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(snap.loreScopeId)?.revision || 0);
+        if (scopeRevision !== snap.loreScope) stale();
+        if (snap.mapId) {
+            const mapRow = database.prepare(`SELECT e.revision FROM entries e
+                JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+                WHERE s.scope_id = ? AND e.public_id = ?`).get(snap.loreScopeId, snap.mapId);
+            if (!mapRow || Number(mapRow.revision) !== snap.mapRevision) stale();
+        }
+    }
+}
+
 export function owningCompanionRun(database, runId, leaseToken) {
     const row = database.prepare('SELECT * FROM multihog_utility_runs WHERE id = ?').get(runId);
     if (!row || row.caller_id !== 'companion-turn' || row.status !== 'running' || row.lease_token !== leaseToken

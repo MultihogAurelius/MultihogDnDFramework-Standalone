@@ -51,10 +51,12 @@ describe('durable server Companion loop', () => {
             expectedCompanionRevision: state.getComponent('campaign', chat.chatId, 'companion').revision,
             intent: { kind: 'companion-turn', text, profiles }, mutationId: 'companion', ...options });
     }
-    test('lore history cannot rewind an unfinished Companion turn', () => {
+    test('lore history allows undo during pure Companion chat and blocks rewind once Companion enters mutating actions', async () => {
+        const queued = queue();
+        await step(model({ name: 'command_state_tracker', args: { instruction: 'Correct the time.' } }));
+        expect(state.getUtilityRun(queued.runId).output.phase).toBe('actions');
         const request = { scopeId: chat.chatId, expectedRevision: lore.inspectHistory(chat.chatId).revision,
             action: 'undo', mutationId: 'companion-blocked-lore-history' };
-        queue();
         expect(() => lore.commitHistory(request)).toThrow('Companion request');
         expect(lore.readEntries([npc])).toHaveLength(1);
         expect(lore.database.prepare('SELECT 1 FROM mutation_receipts WHERE mutation_id = ?').get(request.mutationId)).toBeUndefined();
@@ -339,8 +341,9 @@ describe('durable server Companion loop', () => {
         expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(state.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
-    test('browser-shaped owner hints cannot bypass the active Companion guard', () => {
+    test('browser-shaped owner hints cannot bypass the active Companion guard once actions are in progress', async () => {
         const queued = queue();
+        await step(model({ name: 'command_state_tracker', args: { instruction: 'Correct the time.' } }));
         const forged = { runId: queued.runId, leaseToken: 'forged' };
         expect(() => chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'forged-player', userMessage: { is_user: true, mes: 'An unrelated turn.' }, profileId: profile.id,
@@ -348,6 +351,124 @@ describe('durable server Companion loop', () => {
         expect(() => chats.queueTrackerTask({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'forged-command', profileId: profile.id, expectedProfileRevision: profile.revision,
             options: { mode: 'direct', instruction: 'An unrelated command.' }, companion: forged })).toThrow(expect.objectContaining({ code: 'COMPANION_IN_PROGRESS' }));
+        expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
+    });
+    test('streams Companion replies concurrently on its own lane while a Narrator combat turn is held open', async () => {
+        const profiles = Object.fromEntries(['narrator', 'state-tracker', 'lorebook-agent', 'map-updater'].map(kind => [kind, { id: profile.id, revision: profile.revision }]));
+        chats.queueGeneration({
+            chatId: chat.chatId,
+            expectedRevision: chat.revision,
+            loadToken: chat.loadToken,
+            mutationId: 'active-combat-stream',
+            userMessage: { is_user: true, mes: 'I parry and riposte!' },
+            profileId: profile.id,
+        });
+        let releaseNarrator;
+        const narratorStarted = new Promise(resolve => {
+            releaseNarrator = resolve;
+        });
+        let finishNarrator;
+        const narratorGate = new Promise(resolve => {
+            finishNarrator = resolve;
+        });
+        const coordinator = worker({ async *dispatch(request) {
+            if (request.purpose === 'Adventure Companion') {
+                yield { type: 'delta', text: '<companion_action type="state_tracker">Heal 5 HP.</companion_action>' };
+                yield { type: 'done', finishReason: 'stop' };
+                return;
+            }
+            releaseNarrator();
+            await narratorGate;
+            yield { type: 'delta', text: 'Steel rings in the abbey.' };
+            yield { type: 'done', finishReason: 'stop' };
+        } });
+        coordinator.runOnce();
+        await narratorStarted;
+
+        // Queue and complete a multi-step Companion conversation WHILE Narrator is actively streaming in-flight!
+        const companionProvider = { async *dispatch(request) {
+            if (request.purpose === 'Adventure Companion') {
+                const hasObservation = request.messages.some(msg => typeof msg.content === 'string' && msg.content.includes('FIRST-PARTY ACTION RESULTS'));
+                if (!hasObservation) {
+                    yield { type: 'delta', text: '<companion_action type="state_tracker">Heal 5 HP.</companion_action>' };
+                } else {
+                    yield { type: 'delta', text: 'Flanking grants +2 to melee attacks; ask me again once this combat turn finishes to adjust HP.' };
+                }
+                yield { type: 'done', finishReason: 'stop' };
+                return;
+            }
+            throw new Error(`Unexpected request while Narrator is active: ${request.purpose}`);
+        } };
+        coordinator.provider = companionProvider;
+
+        const queued = state.queueUtilityRun({
+            callerId: 'companion-turn',
+            purpose: 'Adventure Companion',
+            scope: 'campaign',
+            chatId: chat.chatId,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+            expectedCompanionRevision: state.getComponent('campaign', chat.chatId, 'companion').revision,
+            intent: { kind: 'companion-turn', text: 'How does flanking work, and heal me 5 HP?', profiles },
+            mutationId: 'concurrent-companion-turn',
+        });
+
+        for (let tick = 0; tick < 6 && state.getUtilityRun(queued.runId).status !== 'succeeded'; tick++) {
+            coordinator.runOnce();
+            await Promise.allSettled([...coordinator.companionInFlight.values()].map(entry => entry.execution));
+        }
+
+        const completedCompanion = state.getUtilityRun(queued.runId);
+        expect(completedCompanion).toMatchObject({
+            status: 'succeeded',
+            output: {
+                content: expect.stringContaining('Flanking grants +2'),
+                actions: [{
+                    action: 'State Tracker',
+                    success: false,
+                    status: 'unavailable',
+                    message: expect.stringContaining('campaign turn or background job is running'),
+                }],
+            },
+        });
+        // Narrator is STILL streaming in-flight when Companion finishes!
+        expect(coordinator.inFlight.size).toBe(1);
+        finishNarrator();
+        await coordinator.waitForIdle();
+    });
+    test('declines stale mutating actions cleanly if the campaign advances while Companion is thinking', async () => {
+        const queued = queue('Advance the clock.');
+        // While Companion is thinking in model phase, the player edits their sheet directly.
+        field('tracker', 'currentMemo', '[TIME]\nDay 1, 07:30\n[/TIME]');
+        let companionCalls = 0;
+        await worker({ async *dispatch(request) {
+            if (request.purpose === 'Adventure Companion') {
+                if (++companionCalls === 1) {
+                    yield { type: 'tool_call', id: 'stale-1', name: 'command_state_tracker', arguments: JSON.stringify({ instruction: 'Set time to 09:00.' }) };
+                    yield { type: 'done', finishReason: 'tool_calls' };
+                } else {
+                    yield { type: 'delta', text: 'Your sheet changed while I was thinking, so I left it untouched.' };
+                    yield { type: 'done', finishReason: 'stop' };
+                }
+                return;
+            }
+            throw new Error(`Stale child job should not have been dispatched: ${request.purpose}`);
+        } }).waitForIdle();
+        const run = state.getUtilityRun(queued.runId);
+        expect(run).toMatchObject({
+            status: 'succeeded',
+            output: {
+                content: 'Your sheet changed while I was thinking, so I left it untouched.',
+                actions: [{
+                    action: 'State Tracker',
+                    success: false,
+                    status: 'unavailable',
+                    message: expect.stringContaining('campaign state changed while Companion was responding'),
+                }],
+            },
+        });
+        expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('07:30');
         expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
     });
     test('server transcript appends retain the 100-message cap and unknown conversation metadata', async () => {

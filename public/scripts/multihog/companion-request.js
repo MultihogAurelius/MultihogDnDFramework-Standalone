@@ -49,7 +49,6 @@ export async function captureCompanionRequest(text, { identity = getChatIdentity
     }
     if (chat.state !== 'loaded') throw new Error('A loaded or unloaded chat state is required for Companion.');
     const global = read('global-config', { fields });
-    const campaign = read('campaign-config', { fields: [] });
     const tracker = read('tracker', { fields: ['currentMemo'] });
     const companion = read('companion', { fields: [] });
     const settings = global.value;
@@ -69,14 +68,13 @@ export async function captureCompanionRequest(text, { identity = getChatIdentity
         profiles[kind] = { id: profile.id, revision: profile.revision };
     }
     const now = identity();
-    if (now.chatId !== chat.chatId || now.revision !== chat.revision || now.state !== 'loaded'
-        || [['global-config', global], ['campaign-config', campaign], ['tracker', tracker], ['companion', companion]]
+    if (now.chatId !== chat.chatId || now.state !== 'loaded'
+        || [['global-config', global], ['companion', companion]]
             .some(([component, captured]) => read(component, { fields: [] }).revision !== captured.revision)) {
         throw Object.assign(new Error('Companion context changed before submission. Reload before continuing.'), { code: 'REVISION_CONFLICT' });
     }
     return { callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'campaign', chatId: chat.chatId,
-        expectedChatRevision: chat.revision, expectedGlobalRevision: global.revision, expectedCampaignRevision: campaign.revision,
-        expectedTrackerRevision: tracker.revision, expectedCompanionRevision: companion.revision,
+        expectedGlobalRevision: global.revision, expectedCompanionRevision: companion.revision,
         profileId: own.id, expectedProfileRevision: own.revision, mutationId: generateUuid(),
         intent: { kind: 'companion-turn', text, profiles } };
 }

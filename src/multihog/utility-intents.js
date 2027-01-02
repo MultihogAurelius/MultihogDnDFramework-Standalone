@@ -124,11 +124,16 @@ export function validateUtilityIntentRequest(request) {
     const spec = registered || Object.values(definitions).find(item => matchesKind(item, request.intent?.kind));
     if (!spec && request.intent === undefined) return null;
     const fail = () => { throw new MultihogStateError('Intent jobs require matching identity, inspected revisions and server-owned prompt policy.', spec?.error || 'INVALID_UTILITY_INTENT', 400); };
+    const liveCompanionSnapshot = spec?.companion === 'campaign' && request.scope === 'campaign';
     if (!spec || !request.intent || registered !== spec || request.purpose !== spec.purpose
         || !spec.scopes.includes(request.scope) || !matchesKind(spec, request.intent.kind)
         || !Number.isSafeInteger(request.expectedGlobalRevision) || request.expectedGlobalRevision < 0
-        || (request.scope === 'campaign' && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
-        || (spec?.tracker && (spec.tracker !== 'campaign' || request.scope === 'campaign') && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
+        || (request.scope === 'campaign' && (liveCompanionSnapshot
+            ? (request.expectedCampaignRevision != null && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
+            : (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0)))
+        || (spec?.tracker && (spec.tracker !== 'campaign' || request.scope === 'campaign') && (liveCompanionSnapshot
+            ? (request.expectedTrackerRevision != null && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
+            : (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0)))
         || (spec?.visual && (!Number.isSafeInteger(request.expectedVisualRevision) || request.expectedVisualRevision < 0))
         || (spec?.companion && (spec.companion !== 'campaign' || request.scope === 'campaign') && (!Number.isSafeInteger(request.expectedCompanionRevision) || request.expectedCompanionRevision < 0))
         || (request.scope === 'global' && spec?.companion && (request.chatId != null || request.expectedChatRevision != null
