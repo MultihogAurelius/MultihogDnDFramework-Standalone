@@ -1,9 +1,10 @@
 import { parseFlexibleFooter } from './footer-layout.js';
 import { applyRevealIn } from '../reveal-in.js';
 import { formatLocationFooterForDisplay, isReservedLocationMarker } from '../../../dungeon-reality.js';
+import { computeXpBarPercentage } from '../../../../../multihog/xp-progression.js';
 
 // Match the entire rendered suffix. Unfamiliar stats and annotations stay in the prose.
-export function parseStatusFooter(text) {
+export function parseStatusFooter(text, { stockProgression = true } = {}) {
     const match = text.trim().match(/^\(Status:\s*([\d,]+)\s*\/\s*([\d,]+)\s*(?:HP)?\)\s*\|\s*\(XP:\s*([\d,]+)\s*\/\s*([\d,]+)\)\s*\|\s*\(Location:\s*(.+)\)\s*\\?\s*Level\s+(\d+)\s*\|\s*((0?[1-9]|1[0-2]):[0-5]\d\s*([AP]M)),\s*(Day\s+\d+)\.?$/i);
     if (!match) return null;
     const [, hp, maxHp, xp, maxXp, place, level, time, hour, period, day] = match;
@@ -17,7 +18,7 @@ export function parseStatusFooter(text) {
         hp, maxHp, xp, maxXp, path, level, time, day,
         daylight: hours >= 6 && hours < 18,
         healthRatio: Math.min(1, health / capacity),
-        xpRatio: Math.min(1, experience / target),
+        xpRatio: computeXpBarPercentage(experience, target, level, stockProgression ? undefined : 0) / 100,
     };
 }
 
@@ -101,7 +102,7 @@ function readTail(range) {
     return tail.textContent.trim();
 }
 
-export function decorateStatusFooter(message, generationUpdate = false, layout = null) {
+export function decorateStatusFooter(message, generationUpdate = false, layout = null, options = {}) {
     const root = message.querySelector('.mes_text');
     if (!root || root.querySelector('.rt-status-strip')) return;
     // Consider only trailing lines. Never consume a link, choice button, code or media.
@@ -125,8 +126,8 @@ export function decorateStatusFooter(message, generationUpdate = false, layout =
         candidates.push({ range, source });
     }
     for (const { range, source } of candidates.reverse()) {
-        const legacy = parseStatusFooter(source);
-        const items = (!legacy || layout) && parseFlexibleFooter(source, layout);
+        const legacy = parseStatusFooter(source, options);
+        const items = (!legacy || layout) && parseFlexibleFooter(source, layout, options);
         if (!legacy && !items) continue;
         const strip = items ? buildFlexibleStrip(items) : buildStrip(legacy);
         const raw = document.createElement('div');

@@ -9,7 +9,7 @@ describe('GM status footer', () => {
         expect(parseStatusFooter(sample)).toEqual({
             hp: '34', maxHp: '34', xp: '3,025', maxXp: '6,500', level: '4',
             path: ['Ashenvale', 'Whispering Woods', 'Hollowed Trunk'],
-            time: '11:40 AM', day: 'Day 1', daylight: true, healthRatio: 1, xpRatio: 3025 / 6500,
+            time: '11:40 AM', day: 'Day 1', daylight: true, healthRatio: 1, xpRatio: (3025 - 2700) / (6500 - 2700),
         });
     });
 
@@ -20,6 +20,16 @@ describe('GM status footer', () => {
 
     it.each([['12:00 AM', false], ['12:00 PM', true], ['06:00 PM', false], ['6:00 AM', true]])('selects the time icon for %s', (time, daylight) => {
         expect(parseStatusFooter(sample.replace('11:40 AM', time)).daylight).toBe(daylight);
+    });
+
+    it('scales the XP bar within the current D&D level segment and supports non-stock progression', () => {
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '2,700/6,500')).xpRatio).toBe(0);
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '4,600/6,500')).xpRatio).toBe(0.5);
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '2,000/6,500')).xpRatio).toBe(0);
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '150/300').replace('Level 4', 'Level 1')).xpRatio).toBe(0.5);
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '360,000/355,000').replace('Level 4', 'Level 20')).xpRatio).toBe(1);
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '500/1,000')).xpRatio).toBe(0.5);
+        expect(parseStatusFooter(sample.replace('3,025/6,500', '2,700/6,500'), { stockProgression: false }).xpRatio).toBe(2700 / 6500);
     });
 
     it.each([sample.split('\n')[0], sample + '\nMore prose', sample.replace('34/34', 'Wounded'),
@@ -59,6 +69,13 @@ describe('flexible footer', () => {
         expect(validFooterPreview({ layout, sample: 'Fuel 4/6 • Supplies: Low' })).toBe(false);
         field.icon = 'bolt other';
         expect(validFooterPreview({ layout, sample })).toBe(false);
+    });
+
+    it('scales XP ratios in flexible footers using the level segment unless non-stock progression is active', () => {
+        const footer = '(Status: 31/31 HP) | (XP: 2,700/6,500) | (Location: Klendathu Rim, Crash Ridge)\nLevel 4 | 09:39 AM, Day 1';
+        expect(parseFlexibleFooter(footer).find(i => i.label === 'XP').ratio).toBe(0);
+        expect(parseFlexibleFooter(footer.replace('2,700', '4,600')).find(i => i.label === 'XP').ratio).toBe(0.5);
+        expect(parseFlexibleFooter(footer, null, { stockProgression: false }).find(i => i.label === 'XP').ratio).toBe(2700 / 6500);
     });
 
     it('keeps [OPEN] raw in parsed footer data while rendering Open Country in flexible strips', () => {

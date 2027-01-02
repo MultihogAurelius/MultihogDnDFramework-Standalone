@@ -1,4 +1,5 @@
 import { matchAwardEnd } from '../../../../../multihog/xp-awards.js';
+import { computeXpBarPercentage } from '../../../../../multihog/xp-progression.js';
 
 // Shared by preview validation, the Control Room reducer and chat rendering.
 export const footerIcons = ['heart', 'bolt', 'gem', 'star', 'shield', 'brain', 'coins', 'clock', 'location-dot', 'fire', 'droplet', 'moon', 'sun', 'battery-half', 'eye', 'skull', 'dice', 'circle'];
@@ -52,7 +53,7 @@ function parseField(token, fields) {
 }
 
 // Require a recognizable boundary before touching ordinary narrator prose.
-export function parseFlexibleFooter(source, layout) {
+export function parseFlexibleFooter(source, layout, { stockProgression = true } = {}) {
     if (!source || source.length > 4096) return null;
     const fields = validFooterLayout(layout) ? [...layout.fields].sort((a, b) => b.label.length - a.label.length) : [];
     const text = source.trim();
@@ -77,6 +78,21 @@ export function parseFlexibleFooter(source, layout) {
                 || items.every(i => /^-?[\d,.]+$/.test(i.value)) || /^\([^()]+:\s*.+\)/.test(body));
         if (!explicit && !structured && !(first.custom && items.length === 1 && first.ratio !== null)) return null;
         if (items.some(i => !i.label && !/^\d{1,2}:\d{2}\b/.test(i.value) && !explicit && !body.includes('|'))) return null;
+    }
+    const levelItem = items.find(i => /^(?:level|lv)$/i.test(i.label) && /^\d+$/.test(i.value.trim()));
+    if (levelItem) {
+        const floor = stockProgression ? undefined : 0;
+        for (const item of items) {
+            if (item.label.toLowerCase() !== 'xp' || item.ratio === null) continue;
+            const m = item.value.match(/^(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*\/\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)$/);
+            if (!m) continue;
+            item.ratio = computeXpBarPercentage(
+                Number(m[1].replaceAll(',', '')),
+                Number(m[2].replaceAll(',', '')),
+                levelItem.value,
+                floor,
+            ) / 100;
+        }
     }
     return items;
 }

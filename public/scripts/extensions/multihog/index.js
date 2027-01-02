@@ -1959,19 +1959,22 @@ export const multihogReady = (async function init() {
         );
 
         let footerCache;
-        function currentFooterLayout() {
+        function currentFooterOptions() {
             const chatId = getActiveDatabaseCampaignId();
-            if (!chatId) return null;
+            if (!chatId) return { layout: null, stockProgression: true };
             const globalRevision = readStateComponent('global-config', { fields: [] }).revision;
             const campaignRevision = readStateComponent('campaign-config', { fields: [] }).revision;
             if (footerCache?.chatId === chatId && footerCache.globalRevision === globalRevision
-                && footerCache.campaignRevision === campaignRevision) return footerCache.layout;
+                && footerCache.campaignRevision === campaignRevision) return footerCache.options;
             const config = { ...readStateComponent('global-config', { fields: ['syspromptSnippetDatabase', 'customSysprompt'] }).value };
-            applyChatSetup(config, readStateComponent('campaign-config', { fields: ['setup'] }).value.setup);
+            const campaignConfig = readStateComponent('campaign-config', { fields: ['setup', 'progressionSettings'] }).value;
+            applyChatSetup(config, campaignConfig.setup);
             const item = findActiveUnlockedBaseOverride(config.customSyspromptLibrary, 'end_of_output_footer');
             const layout = !config.customSysprompt && item?.enabled ? item.footerLayout : null;
-            footerCache = { chatId, globalRevision, campaignRevision, layout };
-            return layout;
+            const stockProgression = campaignConfig.progressionSettings?.stockProgression !== false;
+            const options = { layout, stockProgression };
+            footerCache = { chatId, globalRevision, campaignRevision, options };
+            return options;
         }
 
         registerMessageRenderHandler(({ messageElement, message, streaming, generationUpdate }) => {
@@ -1984,7 +1987,8 @@ export const multihogReady = (async function init() {
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
-                decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());
+                const { layout, stockProgression } = currentFooterOptions();
+                decorateStatusFooter(messageElement, generationUpdate, layout, { stockProgression });
             }
             const journey = renderJourney(messageElement, message, generationUpdate, streaming);
             const resumeJourney = journey && messageElement.dataset.journeyPresentation === journey.dataset.runId;
@@ -2032,8 +2036,8 @@ export const multihogReady = (async function init() {
         bindLevelUpChoicesIn(document);
         cyoaBindChoiceButtons();
         if (readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
-            const layout = currentFooterLayout();
-            document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"])').forEach(element => decorateStatusFooter(element, false, layout));
+            const { layout, stockProgression } = currentFooterOptions();
+            document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"])').forEach(element => decorateStatusFooter(element, false, layout, { stockProgression }));
         }
 
         // ── CYOA Settings Popup ───────────────────────────────────────────────────
