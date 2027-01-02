@@ -413,16 +413,20 @@ async function runCase(name) {
                 async *dispatch(request) {
                     const t0 = Date.now();
                     let rawText = '';
+                    let finishReason = null;
                     const toolCalls = [];
                     for await (const event of liveDispatcher.dispatch({ ...request, profile })) {
                         if (event.type === 'delta' && event.text) rawText += event.text;
                         if (event.type === 'tool_call' && event.name) toolCalls.push({ id: event.id, name: event.name, arguments: event.arguments });
+                        if (event.type === 'done' && event.finishReason) finishReason = event.finishReason;
                         yield event;
                     }
                     callLog.push({
                         purpose: request.purpose,
                         meta: request.meta || {},
                         elapsedMs: Date.now() - t0,
+                        finishReason,
+                        inputChars: request.messages.reduce((sum, m) => sum + String(m.content || '').length, 0),
                         toolCalls,
                         rawText,
                     });

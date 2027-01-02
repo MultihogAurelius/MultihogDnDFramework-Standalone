@@ -145,11 +145,24 @@ function parseJsonObject(raw) {
 async function collectTurn(provider, request) {
     let text = '';
     const toolCalls = [];
+    let finishReason = null;
     for await (const event of provider.dispatch(request)) {
         if (event.type === 'delta' && event.text) text += event.text;
         if (event.type === 'tool_call' && event.name) toolCalls.push(event);
+        if (event.type === 'done' && event.finishReason) finishReason = event.finishReason;
     }
-    return { text, toolCalls };
+    return { text, toolCalls, finishReason };
+}
+
+const TRUNCATED_FINISH_REASONS = new Set(['length', 'max_tokens']);
+
+function isTruncatedFinish(finishReason) {
+    return TRUNCATED_FINISH_REASONS.has(String(finishReason || '').trim().toLowerCase());
+}
+
+/** True when a commander explicitly continues/maintains standing orders from the prior round. */
+export function referencesStandingOrders(text) {
+    return /\b(standing\s+orders?|continue\s+previous|maintain\s+(previous|current|standing)|as\s+before|no\s+change)\b/i.test(String(text || ''));
 }
 
 function appendToolExchange(messages, assistantText, toolCalls, toolResults) {
@@ -524,6 +537,8 @@ export async function executeArenaRound({
             providerCalls: 0,
             attempts: {},
             corrections: [],
+            truncations: [],
+            inputChars: { orders: {}, referee: 0 },
             failures: [],
             skips: [],
         },
@@ -766,6 +781,7 @@ export async function executeArenaRound({
                 privateOutput: true,
             };
             trace.requests.orders.push({ sideId: sid, messages: request.messages });
+            trace.telemetry.inputChars.orders[sid] = request.messages.reduce((sum, m) => sum + String(m.content || '').length, 0);
 
             let lastErr = null;
             for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -773,6 +789,10 @@ export async function executeArenaRound({
                 trace.telemetry.attempts[`order:${sid}`] = (trace.telemetry.attempts[`order:${sid}`] || 0) + 1;
                 try {
                     const turn = await collectTurn(provider, request);
+                    if (isTruncatedFinish(turn.finishReason)) {
+                        trace.telemetry.truncations.push({ phase: 'order', sideId: sid, attempt, finishReason: turn.finishReason, chars: String(turn.text || '').length });
+                        throw new Error(`Order truncated by finishReason=${turn.finishReason}.`);
+                    }
                     const text = String(turn.text || '').trim();
                     if (!text) throw new Error('Empty order text.');
                     upsertReceipt(database, {
@@ -781,7 +801,7 @@ export async function executeArenaRound({
                         phase: 'order',
                         itemKey: sid,
                         status: 'completed',
-                        payload: { text, sealedAt: nowMs(), pinnedRevision },
+                        payload: { text, finishReason: turn.finishReason || 'stop', sealedAt: nowMs(), pinnedRevision },
                     });
                     ordersBySide[sid] = text;
                     lastErr = null;
@@ -814,11 +834,20 @@ export async function executeArenaRound({
 
         // --- Phase 4: Blind referee adjudication with ResolveClash tool ---
         const refStart = nowMs();
+        // Pass the single most recent prior order for a side only when its current order references standing orders.
+        const previousOrdersBySide = {};
+        for (const sid of sideIdsBase) {
+            const historyForSide = match.priorOrders[sid] || [];
+            if (historyForSide.length && referencesStandingOrders(ordersBySide[sid])) {
+                previousOrdersBySide[sid] = historyForSide[historyForSide.length - 1].text;
+            }
+        }
         const allowlist = buildNeutralRefereeAllowlist({
             document: pinnedDoc,
             controllers: match.controllers,
             sideIds: sideIdsBase,
             ordersBySide,
+            previousOrdersBySide,
             round,
             clockLabel: match.clockLabel,
             nextClockLabel,
@@ -858,6 +887,7 @@ export async function executeArenaRound({
             messages: structuredClone(refereeMessages),
             tools: [RESOLVE_CLASH_TOOL],
         });
+        trace.telemetry.inputChars.referee = refereeMessages.reduce((sum, m) => sum + String(m.content || '').length, 0);
 
         let finalParsed = null;
         let finalValidatedDoc = null;
@@ -883,6 +913,10 @@ export async function executeArenaRound({
                         privateOutput: true,
                     });
                     turnText = turn.text;
+                    if (isTruncatedFinish(turn.finishReason)) {
+                        trace.telemetry.truncations.push({ phase: 'referee', attempt, toolRound, finishReason: turn.finishReason, chars: String(turn.text || '').length });
+                        throw new Error(`Referee response truncated by finishReason=${turn.finishReason}.`);
+                    }
 
                     if (!turn.toolCalls.length) break;
                     if (toolRound >= MAX_CLASH_TOOL_ROUNDS) break;

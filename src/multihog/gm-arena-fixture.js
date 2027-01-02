@@ -279,6 +279,7 @@ export function buildNeutralRefereeAllowlist({
     controllers,
     sideIds,
     ordersBySide,
+    previousOrdersBySide = {},
     round,
     clockLabel,
     nextClockLabel,
@@ -337,12 +338,14 @@ export function buildNeutralRefereeAllowlist({
 
     const baseEntries = ['side_a', 'side_b'].map(neutralKey => {
         const sid = neutralToSide[neutralKey];
+        const prev = previousOrdersBySide?.[sid] || '';
         return {
             neutralKey,
             label: neutralLabels[neutralKey],
             controlledAssetIds: Object.entries(controllers)
                 .filter(([, owner]) => owner === sid)
                 .map(([id]) => id),
+            ...(prev ? { previousOrderText: String(prev) } : {}),
             orderText: String(ordersBySide[sid] || ''),
         };
     });

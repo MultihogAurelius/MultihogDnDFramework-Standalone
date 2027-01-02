@@ -520,4 +520,81 @@ describe('GM Arena (isolated West Gate slice)', () => {
         // Brackenford's ownCommittedForces must never include Ossuary units.
         expect(res.trace.rulings.observationsBySide.brackenford.ownCommittedForces.some(f => f.id === 'ossuary-skeletons')).toBe(false);
     });
+
+    test('bounds commander priorOrders to most recent round, preserves standing orders for referee, and rejects truncated orders', async () => {
+        const match = createArenaMatch(env.db, createWestGateFixture());
+        const orderPrompts = { brackenford: {} };
+        const refPrompts = {};
+        let truncateOnce = true;
+
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'arena-forum-round') {
+                    yield { type: 'delta', text: JSON.stringify({ forum: [] }) };
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
+                if (request.purpose === 'arena-commander-order') {
+                    const { round, sideId } = request.meta;
+                    if (sideId === 'brackenford') {
+                        orderPrompts.brackenford[round] = request.messages[1].content;
+                        if (round === 2 && truncateOnce) {
+                            truncateOnce = false;
+                            yield { type: 'delta', text: 'PRIVATE ORDERS — cut off mid' };
+                            yield { type: 'done', finishReason: 'length' };
+                            return;
+                        }
+                    }
+                    const text = round === 1
+                        ? `ROUND_1_UNIQUE_${sideId}`
+                        : round === 2
+                            ? `ROUND_2_UNIQUE_${sideId}`
+                            : 'Continue standing orders.';
+                    yield { type: 'delta', text };
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
+                if (request.purpose === 'arena-referee') {
+                    refPrompts[request.meta.round] = request.messages[1].content;
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify({
+                            operations: [],
+                            observations: {
+                                side_a: { summary: 'Held.', events: [], enemySightings: [], uncertainty: [] },
+                                side_b: { summary: 'Waited.', events: [], enemySightings: [], uncertainty: [] },
+                            },
+                            status: 'ongoing',
+                        }),
+                    };
+                    yield { type: 'done', finishReason: 'stop' };
+                }
+            },
+        };
+
+        const r1 = await executeArenaRound({ database: env.db, matchId: match.id, round: 1, provider });
+        const r2 = await executeArenaRound({ database: env.db, matchId: match.id, round: 2, provider, maxRetries: 1 });
+        const r3 = await executeArenaRound({ database: env.db, matchId: match.id, round: 3, provider });
+
+        expect(r1.ok).toBe(true);
+        expect(r2.ok).toBe(true);
+        expect(r3.ok).toBe(true);
+
+        // Round 2 caught the truncated order, recorded telemetry, and retried cleanly.
+        expect(r2.trace.telemetry.truncations).toHaveLength(1);
+        expect(r2.trace.telemetry.truncations[0].finishReason).toBe('length');
+        expect(r2.trace.sealedOrders.brackenford).toBe('ROUND_2_UNIQUE_brackenford');
+
+        // Round 3 commander prompt only includes Round 2's order (not Round 1's).
+        expect(orderPrompts.brackenford[3]).toContain('ROUND_2_UNIQUE_brackenford');
+        expect(orderPrompts.brackenford[3]).not.toContain('ROUND_1_UNIQUE_brackenford');
+
+        // Round 3 referee receives Round 2's order for standing-order continuity.
+        expect(refPrompts[3]).toContain('Previous round order');
+        expect(refPrompts[3]).toContain('ROUND_2_UNIQUE_brackenford');
+
+        // Full history stays intact in SQLite.
+        const persisted = loadArenaMatch(env.db, match.id);
+        expect(persisted.priorOrders.brackenford).toHaveLength(3);
+    });
 });
