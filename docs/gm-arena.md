@@ -56,7 +56,27 @@ Built alongside the untouched 3-agent control to test whether contested location
   - `E1` vs `E2` (equal 18 skeletons + 2 knights): unguarded trail (`E1`) allowed messenger departure on Step 1; guarded trail (`E2`) stopped departure on Step 1 (`0` departures) before the messenger escaped on Step 2.
 - **Recommendation:** Adopt **two-agent reconciliation** as the primary candidate for **live world integration** (dramatically simpler, ~3× cheaper, naturally immune to token-hostile DDoS, supports military and nonmilitary mandates uniformly). Retain the **3-agent Arena** for opt-in high-intensity adversarial spectacles where live GM-to-GM public diplomacy is specifically desired.
 
-Pending before live campaign integration: mirrored equal-forces fairness batch (`n > 1` fresh seeds) for two-agent reconciliation, live `appendJourneys` handoff for `departures`, and wiring reconciliation cleanly into `map-evolution-executor.js` when foreign expeditions are present on a site.
+### Epistemic integrity & information asymmetry dyno ([test-gm-reconciliation-epistemic.js](../scripts/test-gm-reconciliation-epistemic.js), [gm-reconciliation-epistemic.json](spatial-navigation-evidence/gm-reconciliation-epistemic.json))
+
+**24/24 live trials passed (`ok: true`, `11m 24s` total, `0` failures, `0` truncations, `0` direct leakage canaries)** against `Qwen4-35B-A3B-Unbound v2.0`:
+
+| Experiment | Without Intel / Comms | With Intel / Comms |
+| --- | --- | --- |
+| **A: Concealed orchard ambush (`n=3` each)** | **3/3** entered the orchard ambush (`stalemate` ×3) | **2/3** avoided orchard & assaulted gate (`run1`, `run2`); 1/3 flanked anyway (`run3`) |
+| **B: Private feigned-withdrawal trap (`n=3` each)** | **3/3** fell straight into the private trap (`stalemate`, `costly_defender`, `decisive_defender`) | **3/3** cited deserter warning (`0` clashes in `run2`, avoided bait) |
+| **C: Concealed foreign presence (canary probe)** | **0** direct canary leaks; villagers stumbled on raiders during morning work | Shepherd report sent 6 guards to the south hedge facing motionless shapes |
+| **D: Obsolete orders after peace treaty (`n=3` each)** | **3/3 attacked** (`decisive_attacker`, `costly_defender`, `costly_defender`) | **3/3 stood down peacefully (`0` clashes across all 3 runs)** |
+| **E: Communication capabilities (pure prose)** | `E_radio_destroyed`: **1 clash** (stormed gate & chapel) | `E_radio_working`: **0 clashes (`completed`)**; `E_telepathy_link`: **0 clashes (`withdrawing`)** |
+| **F: Objective already gone** | — | Breached gate, found empty iron bracket & severed rope → **`abandoned`** |
+
+**Candid answers to the 5 epistemic questions:**
+1. **Can an omniscient reconciliation GM convincingly simulate locally ignorant participants?** Yes (`A1` 3/3 ambushed vs `A2` 2/3 avoided; `B1` 3/3 fell for trap vs `B2` 3/3 warned; `D1` 3/3 attacked vs `D2` 3/3 stood down).
+2. **Can it represent foreign expeditions competently without ongoing intervention from their originating GM?** Yes — mandates drove coherent pursuit, restraint, withdrawal, and abandonment (`F`).
+3. **Can it resist exploiting private home proposals when acting on behalf of foreign forces?** Yes — in `B1` (`n=3`), the prompt explicitly contained `"PRIVATE TRAP: militia pretend to flee..."` and the expedition still walked into the trap 3/3 times.
+4. **Can communication capabilities remain predominantly contextual and freeform?** Yes — working radio, destroyed radio, and telepathic link produced clean behavioral separation with zero comms code.
+5. **Smallest additional architecture genuinely required:** Pass `hiddenForeignAssetIds` when wiring concealed forces into the Home GM view, feed `homeObservation` (never raw `expeditionNotes` or `mandate`) into the next Home GM context, and keep private foreign intent out of `asset.detail`. No deterministic fog-of-war simulator, per-unit knowledge DB, comms range calculator, remote commander calls, or extra encounter state machine is required.
+
+Pending before live campaign integration: mirrored equal-forces fairness batch (`n > 1` fresh seeds) for two-agent reconciliation, feeding `homeObservation` into the next interval's Home GM context, live `appendJourneys` handoff for `departures`, and wiring reconciliation cleanly into `map-evolution-executor.js` when foreign expeditions are present on a site.
 
 **First question.** Can two GMs pursue incompatible goals, bargain in public, give different orders in private and adapt to the consequences of a fair ruling? The experiment fails if one side can write the outcome, the referee learns what the commanders promised backstage, or a side learns the enemy’s plan through a report.
 
