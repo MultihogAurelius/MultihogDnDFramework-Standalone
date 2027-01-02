@@ -46,7 +46,21 @@ vi.mock('../../../../script.js', () => ({ substituteParams: value => value }));
 import { mountCampaignRecordsView, refreshCampaignRecordsView } from '../src/ui/panel/campaign-records-controller.js';
 import { showWorldImport } from '../../../multihog/world-import-dialog.js';
 
-function node() { return { style: {}, children: [], innerHTML: 'original', contains: () => false, replaceChildren: vi.fn(function (fragment) { this.children = fragment.children; }), appendChild(child) { this.children.push(child); }, querySelector() { return null; }, setAttribute() {}, addEventListener() {} }; }
+function node() {
+    const listeners = new Map();
+    return {
+        style: {},
+        children: [],
+        innerHTML: 'original',
+        contains: () => false,
+        replaceChildren: vi.fn(function (fragment) { this.children = fragment.children; }),
+        appendChild(child) { this.children.push(child); },
+        querySelector() { return null; },
+        setAttribute() {},
+        addEventListener(type, fn) { listeners.set(type, fn); },
+        listeners,
+    };
+}
 const findDescendant = (root, predicate) => {
     for (const child of root.children || []) {
         if (predicate(child)) return child;
@@ -170,4 +184,26 @@ it('retains the mounted records while new data is pending and skips identical re
     await view.refresh('artwork');
     expect(f.catalog).toHaveBeenCalledTimes(2);
     expect(current.list.replaceChildren).toHaveBeenCalledOnce();
+});
+
+it('toggles Show Hidden Locations immediately while focus is inside the records list', async () => {
+    current = panel();
+    const view = mountCampaignRecordsView({ agentPanel: current });
+    await view.refresh('manual-button');
+    expect(current.list.replaceChildren).toHaveBeenCalledTimes(1);
+
+    const showHiddenBtn = findDescendant(current.list, child => String(child.className || '').includes('rt-loc-show-hidden-btn'));
+    expect(showHiddenBtn).toBeTruthy();
+
+    // Simulate the clicked button holding focus inside the records host.
+    current.list.contains = () => true;
+    globalThis.document.activeElement = showHiddenBtn;
+
+    showHiddenBtn.listeners.get('click')({ stopPropagation() {} });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(current.list.replaceChildren).toHaveBeenCalledTimes(2);
+    const updatedBtn = findDescendant(current.list, child => String(child.className || '').includes('rt-loc-show-hidden-btn'));
+    expect(updatedBtn.className).toContain('is-active');
+    expect(current.list.listeners.has('focusout')).toBe(false);
 });

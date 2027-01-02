@@ -571,7 +571,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 showHiddenBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     _showHiddenLocations = !_showHiddenLocations;
-                    refreshManifest();
+                    refreshManifest('layout-toggle');
                 });
                 topActions.appendChild(showHiddenBtn);
 
