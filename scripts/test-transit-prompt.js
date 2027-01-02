@@ -63,6 +63,7 @@ const { ChatStateRepository } = await import('../src/chat-state/repository.js');
 const { LorebookRepository } = await import('../src/lorebooks/repository.js');
 const { MultihogRepository } = await import('../src/multihog/repository.js');
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
+const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
 const { simulationTimeline } = await import('../src/multihog/simulation-timeline.js');
 const { worldRequest } = await import('../src/multihog/world-map.js');
 
@@ -95,7 +96,8 @@ if (args.help) {
     process.exit(0);
 }
 
-function createFixture({ barricaded = false, partyLocation = 'Cindermouth March', startMinutes = 8 * 60, includeTrainer = false, observer = false, seedMaps } = {}) {
+function createFixture({ barricaded = false, partyLocation = 'Cindermouth March', startMinutes = 8 * 60,
+    includeTrainer = false, observer = false, seedMaps, productionProvider = null } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-transit-dyno-'));
     const directories = {
         root,
@@ -129,10 +131,15 @@ function createFixture({ barricaded = false, partyLocation = 'Cindermouth March'
         messages: observer ? [] : [{ is_user: false, mes: `The march is quiet. (Location: ${partyLocation})` }],
     });
     const profile = state.saveGenerationProfile({
-        name: 'Dyno Evolution',
-        provider: 'openai',
-        config: { model: args.model || 'dyno-local' },
-        secretRefs: { apiKey: 'api_key_openai' },
+        name: productionProvider ? 'Dyno Production Local' : 'Dyno Evolution',
+        provider: productionProvider ? 'custom' : 'openai',
+        config: productionProvider ? {
+            model: productionProvider.model || args.model || 'dyno-local',
+            endpoint: `${String(productionProvider.base || args['base-url']).replace(/\/+$/, '')}/chat/completions`,
+            ...(args['reasoning-effort'] ? { reasoning: { effort: args['reasoning-effort'] } } : {}),
+            ...(args['reasoning-budget'] !== undefined ? { reasoning: { budget: Number(args['reasoning-budget']) } } : {}),
+        } : { model: args.model || 'dyno-local' },
+        secretRefs: productionProvider ? {} : { apiKey: 'api_key_openai' },
         mutationId: 'dyno-profile',
         expectedRevision: 0,
     });
@@ -329,6 +336,104 @@ function makeLiveProvider({ base, model, headers }, trace, stageRef) {
         const wasCorrectionRetry = /CORRECTION PASS/i.test(userText);
         const attemptIndex = trace.filter(entry => entry.stage === stageRef.current && entry.purpose === req.purpose).length + 1;
         const startedAt = Date.now();
+        if (args.case === 'progression_soak_production') {
+            const stage = stageRef.current;
+            const io = { request: null, response: null, accounting: [], accountingErrors: [], error: null };
+            let notifyFinish = () => {};
+            let accountingChain = Promise.resolve();
+            const dispatcher = createProviderDispatcher({
+                directories: null,
+                readSecret: () => '',
+                logProviderTraffic: false,
+                onIoLog: entry => {
+                    if (entry.direction === 'request') io.request = entry;
+                    else io.response = entry;
+                },
+            });
+            let content = '', reasoning = '', completed = false, finishReason = null;
+            const toolCalls = [];
+            let providerLatencyMs = 0, accountingWaitMs = 0;
+            try {
+                for await (const event of dispatcher.dispatch({
+                    ...req,
+                    secrets: req.secrets || {},
+                    onAccounting: event => {
+                        io.accounting.push(event);
+                        accountingChain = accountingChain.then(async () => {
+                            try {
+                                if (typeof req.onAccounting === 'function') await req.onAccounting(event);
+                            } finally {
+                                if (event.phase === 'finish') notifyFinish(event);
+                            }
+                        });
+                        return accountingChain;
+                    },
+                })) {
+                    if (event.type === 'delta') content += event.text || '';
+                    else if (event.type === 'reasoning') reasoning += event.text || '';
+                    else if (event.type === 'tool_call') toolCalls.push(event);
+                    else if (event.type === 'done') {
+                        completed = true;
+                        finishReason = event.finishReason || null;
+                    }
+                    yield event;
+                }
+            } catch (error) {
+                io.error = { code: error.code || error.name || 'PROVIDER_ERROR', message: error.message };
+                throw error;
+            } finally {
+                providerLatencyMs = Date.now() - startedAt;
+                const accountingStarted = Date.now();
+                try {
+                    await accountingChain;
+                } catch (error) {
+                    io.accountingErrors.push({ code: error.code || error.name || 'ACCOUNTING_ERROR', message: error.message });
+                    notifyFinish(error);
+                }
+                if (!io.error && !io.accounting.some(event => event.phase === 'finish')) {
+                    await new Promise(resolve => {
+                        const timer = setTimeout(resolve, 800);
+                        notifyFinish = () => { clearTimeout(timer); resolve(); };
+                    });
+                }
+                accountingWaitMs = Date.now() - accountingStarted;
+                const finish = [...io.accounting].reverse().find(event => event.phase === 'finish') || null;
+                const start = io.accounting.find(event => event.phase === 'start') || null;
+                const body = io.request?.payload || null;
+                trace.push({
+                    stage, purpose: req.purpose, attemptIndex,
+                    latencyMs: providerLatencyMs, providerLatencyMs, accountingWaitMs,
+                    promptTokens: finish?.usage?.promptTokens ?? null,
+                    completionTokens: finish?.usage?.completionTokens ?? null,
+                    totalTokens: finish?.usage?.totalTokens ?? null,
+                    usageStatus: finish?.usageStatus || 'missing',
+                    accountingOutcome: finish?.outcome || null,
+                    accountingWireBytes: start?.footprint?.wireBytes ?? null,
+                    coordinatorAccountingChained: typeof req.onAccounting === 'function',
+                    accountingErrors: io.accountingErrors,
+                    reasoningChars: reasoning.length,
+                    reasoning: args.save || args.cot ? reasoning : '',
+                    content,
+                    toolCalls: toolCalls.map(call => ({
+                        id: call.id || '', name: call.name || call.function?.name || '',
+                        arguments: call.arguments || call.function?.arguments || '',
+                    })),
+                    completed, finishReason,
+                    responseFinishReason: io.response?.payload?.finishReason || finishReason,
+                    requestId: io.request?.requestId || null,
+                    outboundPublicRequest: io.request?.request?.publicRequest || null,
+                    outboundBody: body,
+                    outboundSha256: body ? crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex') : null,
+                    error: io.error,
+                    wasCorrectionRetry,
+                    correctionExcerpt: wasCorrectionRetry ? extractCorrectionExcerpt(userText) : '',
+                });
+            }
+            if (args.cot && reasoning) {
+                console.log(`--- COT (${stage} / ${req.purpose} #${attemptIndex}) ---\n${reasoning}\n---`);
+            }
+            return;
+        }
         const res = await fetch(`${base}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...headers },
