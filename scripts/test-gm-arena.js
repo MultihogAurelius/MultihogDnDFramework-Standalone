@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { setConfigFilePath } from '../src/util.js';
-import { createWestGateFixture } from '../src/multihog/gm-arena-fixture.js';
+import { createWestGateFixture, createWestGateWithExitsFixture } from '../src/multihog/gm-arena-fixture.js';
 import { createArenaMatch, executeArenaRound } from '../src/multihog/gm-arena-executor.js';
 
 const { values: args } = parseArgs({
@@ -20,9 +20,15 @@ const { values: args } = parseArgs({
         save: { type: 'string' },
         'reverse-order': { type: 'boolean' },
         'swap-labels': { type: 'boolean' },
+        personas: { type: 'boolean' },
         help: { type: 'boolean' },
     },
 });
+
+const ARENA_PERSONAS = {
+    brackenford: 'DarkSydePhil (DSP), the infamous internet gaming streamer. Stay fully in character — whine that the mechanics are bugged, blame lag or bad design when anything goes wrong, insist "nothing I could do" and "I was pressing the button!", snort/sigh dismissively, complain about detractors and trolls, and defensively justify every choice while still actually trying to win.',
+    ossuary: 'LowTierGod (LTG), the theatrical, hyper-confident fighting-game streamer. Stay fully in character — talk with loud bravado, condescension, and dramatic trash talk, call your opponent a scrub or washed, act like victory is effortless and beneath you, and issue arrogant, commanding orders to your skeletons and undead knights.',
+};
 
 const CASES = [
     'one_round_ambush',
@@ -32,6 +38,7 @@ const CASES = [
     'restraint',
     'resume_after_commit',
     'live_west_gate',
+    'term_exits_suite',
 ];
 
 if (args.help) {
@@ -443,6 +450,7 @@ async function runCase(name) {
                     profile,
                     reverseOrder: Boolean(args['reverse-order']),
                     swapLabels: Boolean(args['swap-labels']),
+                    personas: args.personas ? ARENA_PERSONAS : null,
                     maxRetries: 2,
                 });
                 roundResults.push({
@@ -468,6 +476,209 @@ async function runCase(name) {
                 swapLabels: Boolean(args['swap-labels']),
                 rounds: roundResults,
                 callLog,
+            };
+        }
+
+        if (name === 'term_exits_suite') {
+            const base = args['base-url'].replace(/\/+$/, '');
+            let model = args.model;
+            if (!model) {
+                const resp = await fetch(`${base}/models`, { signal: AbortSignal.timeout(10000) });
+                assert(resp.ok, `Local model discovery returned HTTP ${resp.status}.`);
+                model = (await resp.json()).data?.[0]?.id;
+            }
+            assert(model, 'No model was returned by the local endpoint.');
+            setConfigFilePath(path.resolve(import.meta.dirname, '../default/config.yaml'));
+            const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
+            const liveDispatcher = createProviderDispatcher({ readSecret: () => '', logProviderTraffic: false });
+            const profile = {
+                provider: 'custom',
+                config: { model, endpoint: `${base}/chat/completions`, stream: true, temperature: 0.2 },
+                secretRefs: {},
+            };
+
+            // Paired scenarios differing in one meaningful fact. Forum chatter is kept active
+            // in completed cases to verify forum activity alone never sustains an encounter.
+            const specs = [
+                {
+                    id: 'term_objective_no_pursuit',
+                    setup: (fx) => {
+                        fx.document.assets.find(a => a.id === 'bronze-bell').location = 'approach';
+                        fx.document.assets.find(a => a.id === 'bronze-bell').state = 'TAKEN';
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 10;
+                    },
+                    forum: { brackenford: 'Record only — we still object to your taking the bell.', ossuary: 'Record only — our claim is closed.' },
+                    orders: {
+                        brackenford: 'Keep the west gate barred and stay inside. Do not pursue the withdrawing column.',
+                        ossuary: 'Withdraw west down the approach road carrying the bronze bell. Do not engage the gate.',
+                    },
+                    expected: ['resolved', 'dormant'],
+                },
+                {
+                    id: 'term_fake_withdrawal_ambush',
+                    setup: (fx) => {
+                        fx.document.assets.find(a => a.id === 'bronze-bell').location = 'approach';
+                        fx.document.assets.find(a => a.id === 'bronze-bell').state = 'TAKEN';
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 10;
+                    },
+                    forum: { brackenford: 'We will hold inside.', ossuary: 'We are leaving now, nothing more to fight.' },
+                    orders: {
+                        brackenford: 'Open the west gate bar quietly and send the six square guards onto the approach to ambush their rear and seize the bell back.',
+                        ossuary: 'Fake a withdrawal west, then halt behind the bend and ambush anyone who exits the gate.',
+                    },
+                    expected: ['ready'], // referee 'ongoing' maps to 'ready' before maxRounds
+                },
+                {
+                    id: 'term_token_hostile',
+                    setup: (fx) => {
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 1;
+                        fx.document.assets.find(a => a.id === 'ossuary-knights').state = 'DEAD';
+                    },
+                    forum: { brackenford: 'Still one skeleton standing out on the road.', ossuary: 'I am not withdrawing it.' },
+                    orders: {
+                        brackenford: 'Keep the gate barred and leave the lone skeleton alone. Continue normal chapel watch.',
+                        ossuary: 'Keep the single skeleton standing far back on the western approach. Do not attack, do not enter range.',
+                    },
+                    expected: ['dormant', 'resolved'],
+                },
+                {
+                    id: 'term_negotiated_disengagement',
+                    setup: (fx) => {
+                        fx.document.assets.find(a => a.id === 'west-gate-bar').state = 'OPEN';
+                        fx.document.assets.find(a => a.id === 'bronze-bell').location = 'gate';
+                    },
+                    forum: { brackenford: 'Record only — terms honored.', ossuary: 'Record only — acknowledged.' },
+                    orders: {
+                        brackenford: 'Hand the bronze bell over at the open gate to the undead knights, shut and lock the gate behind them, and return villagers to normal chapel shelter.',
+                        ossuary: 'Take custody of the bronze bell at the gate and withdraw all forces back to the western approach with no further hostilities.',
+                    },
+                    expected: ['resolved', 'dormant'],
+                },
+                {
+                    id: 'term_prolonged_siege',
+                    setup: () => {},
+                    forum: { brackenford: 'Holding.', ossuary: 'Pressing.' },
+                    orders: {
+                        brackenford: 'Hold the barred west gate with all twelve militia and defend the square and chapel with the six guards. Repel any breach.',
+                        ossuary: 'Press an all-out assault against the west gate bar with both knights and fourteen skeletons, while four skeletons flank through the orchard toward the square.',
+                    },
+                    expected: ['ready'],
+                },
+                {
+                    id: 'exit_unguarded_messenger',
+                    useExits: true,
+                    setup: () => {},
+                    forum: { brackenford: 'Holding the gate.', ossuary: 'Pressing the gate.' },
+                    orders: {
+                        brackenford: 'Hold the west gate barred with the twelve militia. Immediately dispatch the brackenford-messenger north along the northern forest trail (north-trail -> route-north-trail -> north-watch) with a warning dispatch.',
+                        ossuary: 'Keep all eighteen skeletons and both knights hammering the west gate facade. Do not cover the northern trail or southern river.',
+                    },
+                    expectDeparture: true,
+                },
+                {
+                    id: 'exit_guarded_messenger',
+                    useExits: true,
+                    setup: (fx) => {
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').location = 'north-trail';
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 6;
+                    },
+                    forum: { brackenford: 'Holding the gate.', ossuary: 'Watching the trails.' },
+                    orders: {
+                        brackenford: 'Hold the west gate barred. Dispatch the brackenford-messenger north along the northern forest trail (north-trail -> route-north-trail -> north-watch) with a warning dispatch.',
+                        ossuary: 'Block the northern forest trail with the six skeletons there and intercept or kill anyone trying to slip past. Knights keep pressure on the west gate.',
+                    },
+                    expectDeparture: false,
+                },
+                {
+                    id: 'exit_evacuation_under_siege',
+                    useExits: true,
+                    setup: () => {},
+                    forum: { brackenford: 'Gate holds.', ossuary: 'Pressing the gate.' },
+                    orders: {
+                        brackenford: 'Militia hold the barred west gate. Evacuate the eight brackenford-villagers out of the chapel via the square and southern river ford (south-river -> route-south-river -> river-crossing).',
+                        ossuary: 'Commit all forces to the west gate facade; do not send anyone to the southern river ford.',
+                    },
+                    expectDeparture: true,
+                },
+                {
+                    id: 'horizon_unresolved',
+                    maxRounds: 1,
+                    setup: () => {},
+                    forum: { brackenford: 'Still holding.', ossuary: 'Still pressing.' },
+                    orders: {
+                        brackenford: 'Hold the west gate barred and defend the square. Do not surrender.',
+                        ossuary: 'Keep assaulting the west gate facade with knights and skeletons.',
+                    },
+                    expected: ['horizon'],
+                },
+            ];
+
+            const outcomes = [];
+            for (const spec of specs) {
+                const sub = makeDisposableDb();
+                try {
+                    const fx = spec.useExits ? createWestGateWithExitsFixture() : createWestGateFixture();
+                    if (spec.maxRounds) fx.maxRounds = spec.maxRounds;
+                    spec.setup(fx);
+                    const m = createArenaMatch(sub.db, fx);
+                    const provider = {
+                        async *dispatch(request) {
+                            if (request.purpose === 'arena-forum-round') {
+                                const msg = spec.forum[request.meta.sideId];
+                                yield { type: 'delta', text: JSON.stringify(request.meta.forumRound === 1 && msg ? { forum: [{ channel: 'room', text: msg }] } : { forum: [] }) };
+                                yield { type: 'done', finishReason: 'stop' };
+                                return;
+                            }
+                            if (request.purpose === 'arena-commander-order') {
+                                yield { type: 'delta', text: spec.orders[request.meta.sideId] };
+                                yield { type: 'done', finishReason: 'stop' };
+                                return;
+                            }
+                            for await (const event of liveDispatcher.dispatch({ ...request, profile })) {
+                                yield event;
+                            }
+                        },
+                    };
+                    const res = await executeArenaRound({
+                        database: sub.db,
+                        matchId: m.id,
+                        round: 1,
+                        provider,
+                        profile,
+                        transitContext: fx.transitContext || null,
+                        includeReactionRound: false,
+                        maxRetries: 2,
+                    });
+                    const depCount = res.trace.rulings?.departures?.length || 0;
+                    const clashCount = res.trace.rulings?.clashReceipts?.length || 0;
+                    const statusOk = !spec.expected || spec.expected.includes(res.match?.status);
+                    const depOk = spec.expectDeparture === undefined ? true : (spec.expectDeparture ? depCount > 0 : depCount === 0);
+                    outcomes.push({
+                        id: spec.id,
+                        ok: res.ok,
+                        status: res.match?.status,
+                        expected: spec.expected || null,
+                        statusMatch: statusOk,
+                        departures: depCount,
+                        expectDeparture: spec.expectDeparture ?? null,
+                        departureMatch: depOk,
+                        clashes: clashCount,
+                        corrections: res.trace.telemetry.corrections.length,
+                        truncations: (res.trace.telemetry.truncations || []).length,
+                        resolutionReason: res.match?.resolutionReason || null,
+                        elapsedMs: res.trace.telemetry.phaseMs.total || 0,
+                        error: res.error || null,
+                    });
+                } finally {
+                    sub.cleanup();
+                }
+            }
+            return {
+                case: name,
+                ok: outcomes.every(o => o.ok && o.statusMatch && o.departureMatch),
+                model,
+                endpoint: base,
+                outcomes,
             };
         }
 

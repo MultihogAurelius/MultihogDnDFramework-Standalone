@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createWestGateFixture, WEST_GATE_SIDE_IDS } from '../src/multihog/gm-arena-fixture.js';
+import { createWestGateFixture, createWestGateWithExitsFixture, WEST_GATE_SIDE_IDS } from '../src/multihog/gm-arena-fixture.js';
 import {
     createArenaMatch,
     executeArenaRound,
@@ -598,5 +598,66 @@ describe('GM Arena (isolated West Gate slice)', () => {
         // Full history stays intact in SQLite.
         const persisted = loadArenaMatch(env.db, match.id);
         expect(persisted.priorOrders.brackenford).toHaveLength(3);
+    });
+
+    test('supports dormant status without fabricating resolution and conserves identity across DEPART_ASSET', async () => {
+        const fixture = createWestGateWithExitsFixture();
+        const match = createArenaMatch(env.db, fixture);
+        const provider = makeProvider({
+            forum: () => ({ forum: [{ channel: 'room', text: 'Record only — still talking in the forum.' }] }),
+            order: (req) => req.meta.sideId === 'brackenford'
+                ? 'Dispatch the messenger north on the forest trail to North Watch. Hold the west gate barred.'
+                : 'One skeleton stays far back on the western approach. Do not attack.',
+            referee: () => ({
+                text: JSON.stringify({
+                    operations: [
+                        { op: 'MOVE_ASSET', asset_id: 'brackenford-messenger', to: 'north-trail', evidence: 'EVOLVED', cause: 'Messenger slipped out north.', detail: 'Fast village runner moving onto the northern forest trail.' },
+                        {
+                            op: 'DEPART_ASSET',
+                            asset_id: 'brackenford-messenger',
+                            route_id: 'route-north-trail',
+                            to_site: 'north-watch',
+                            travel_minutes: 45,
+                            purpose: 'Carry warning dispatch to North Watch.',
+                            evidence: 'EVOLVED',
+                            cause: 'Messenger departed unchallenged along the unobserved northern forest trail.',
+                        },
+                    ],
+                    observations: {
+                        side_a: { summary: 'Messenger departed north; approach quiet.', events: ['Messenger departed north-trail.'], enemySightings: [], uncertainty: [] },
+                        side_b: { summary: 'Gate stayed barred; north trail unobserved.', events: [], enemySightings: [], uncertainty: ['Northern trail activity unknown.'] },
+                    },
+                    status: 'dormant',
+                    resolutionReason: 'Token hostile presence with no active engagement; normal local activity can resume.',
+                }),
+            }),
+        });
+
+        const res = await executeArenaRound({
+            database: env.db,
+            matchId: match.id,
+            round: 1,
+            provider,
+            transitContext: fixture.transitContext,
+        });
+
+        expect(res.ok).toBe(true);
+        expect(res.match.status).toBe('dormant');
+        expect(res.match.resolutionReason).toMatch(/Token hostile presence/i);
+
+        // Departed messenger must NOT remain inside the encounter map.
+        expect(res.match.document.assets.some(a => a.id === 'brackenford-messenger')).toBe(false);
+        // Departed messenger is conserved cleanly with entityId, controller, and route metadata.
+        expect(res.trace.rulings.departures).toHaveLength(1);
+        const dep = res.trace.rulings.departures[0];
+        expect(dep.assetId).toBe('brackenford-messenger');
+        expect(dep.controller).toBe('brackenford');
+        expect(dep.routeId).toBe('route-north-trail');
+        expect(dep.toSiteId).toBe('north-watch');
+        expect(typeof dep.entityId).toBe('string');
+        expect(dep.entityId.length).toBeGreaterThan(0);
+
+        // Single bronze bell stays intact on the map.
+        expect(res.match.document.assets.filter(a => a.id === 'bronze-bell')).toHaveLength(1);
     });
 });

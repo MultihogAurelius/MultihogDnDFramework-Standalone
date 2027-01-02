@@ -384,3 +384,89 @@ export function filterObservationForSide(rawObservation, { clockLabel }) {
         uncertainty: Array.isArray(obs.uncertainty) ? obs.uncertainty.map(u => String(u).slice(0, 300)).slice(0, 10) : [],
     };
 }
+
+/**
+ * Extended West Gate fixture with two alternative outbound exits for testing
+ * freedom of movement and DEPART_ASSET without live world integration.
+ */
+export function createWestGateWithExitsFixture() {
+    const base = createWestGateFixture();
+    const doc = structuredClone(base.document);
+    const square = doc.areas.find(a => a.id === 'square');
+    square.connections.push(
+        { to: 'north-trail', exit: 'north', state: 'OPEN' },
+        { to: 'south-river', exit: 'south', state: 'OPEN' },
+    );
+    doc.areas.push(
+        {
+            id: 'north-trail',
+            name: 'Northern Forest Trail',
+            geometry: [
+                'Narrow woodland trail winding north out of the village square toward North Watch.',
+                'Sight lines: screened from the western approach and west gate by village rooftops and trees.',
+            ],
+            knowledge: 'VISITED',
+            connections: [{ to: 'square', exit: 'south', state: 'OPEN' }],
+        },
+        {
+            id: 'south-river',
+            name: 'Southern River Ford',
+            geometry: [
+                'Shallow ford crossing south from the village square toward River Crossing.',
+                'Sight lines: open along the bank; hidden from the west gate facade unless a patrol watches the ford.',
+            ],
+            knowledge: 'VISITED',
+            connections: [{ to: 'square', exit: 'north', state: 'OPEN' }],
+        },
+    );
+
+    // Add a dedicated defender messenger so departures can be tested cleanly alongside fixed garrison forces.
+    doc.assets.push({
+        id: 'brackenford-messenger',
+        kind: 'CREATURE',
+        name: 'Brackenford Messenger',
+        location: 'square',
+        state: 'ACTIVE',
+        knowledge: 'VISITED',
+        detail: 'Fast village runner stationed in the square with dispatches ready.',
+    });
+
+    const normalized = normalizeDungeonMapDocument(doc, 'West Gate');
+    const transitContext = {
+        siteId: 'west-gate',
+        mappedSiteIds: ['west-gate', 'north-watch', 'river-crossing'],
+        routes: [
+            {
+                id: 'route-north-trail',
+                name: 'Northern Forest Trail',
+                from: 'west-gate',
+                to: 'north-watch',
+                fromAreaId: 'north-trail',
+                toAreaId: 'entry',
+                distance: 6,
+                known: true,
+            },
+            {
+                id: 'route-south-river',
+                name: 'Southern River Ford',
+                from: 'west-gate',
+                to: 'river-crossing',
+                fromAreaId: 'south-river',
+                toAreaId: 'entry',
+                distance: 5,
+                known: true,
+            },
+        ],
+        activeJourneyEntityIds: [],
+    };
+
+    return {
+        ...base,
+        document: normalized,
+        controllers: {
+            ...base.controllers,
+            'brackenford-messenger': WEST_GATE_SIDE_IDS.BRACKENFORD,
+        },
+        transitContext,
+    };
+}

@@ -28,6 +28,16 @@ Authority and neutrality:
 - Location, possession, and command are separate. Moving an object or unit through a doorway never changes allegiance. Do not invent new forces or duplicate existing items.
 - For actual fighting between living forces, call ResolveClash BEFORE emitting final JSON. Never invent a second combat formula. Honor exact returned outcomes, casualties, wounded counts, morale, and obligations.
 
+Encounter status judgment (use the actual physical situation and sealed orders — not whether fighting seems dramatic):
+- "ongoing": Active tactical adjudication is warranted next interval — active combat, imminent assault or ambush, active maneuvering toward contact, withdrawal with live pursuit, or active ceasefire/negotiation with immediate physical stakes.
+- "dormant": Hostility or unresolved physical presence may still exist, but no active tactical confrontation is warranted right now (for example: objective extracted and defender declined pursuit; a token hostile unit hovering with no feasible attack; a quiet standoff with neither side pressing). All surviving forces, positions, custody, and unresolved facts remain preserved for future re-engagement.
+- "resolved": The encounter itself has genuinely ended (enacted agreement, surrender, settled withdrawal, or completed extraction with no live pursuit).
+An encounter can become "dormant" or "resolved" without a decisive victory, mutual agreement, complete enemy destruction, or the departure of every hostile unit. Do not fabricate a conclusion just to close an encounter.
+
+Alternative exits and departures:
+- A side under attack may attempt to move, scout, evacuate civilians, carry goods, or depart via any unguarded or lightly watched route using ordinary movement or DEPART_ASSET (when outbound routes are supplied in the battlefield context).
+- Adjudicate interception from actual geography, force deployment, visibility, and timing. Covering extra exits requires committing real forces there; an attacker does not seal routes it has not physically covered.
+
 Output contract — respond with a single JSON object only:
 {
   "operations": [
@@ -39,6 +49,7 @@ Output contract — respond with a single JSON object only:
     // Use valid state enums only: ACTIVE, ALERT, IDLE, DORMANT, FLEEING, LEFT, CAPTURED, DEAD, DESTROYED, DISABLED, DEACTIVATED, ARMED, TRIGGERED, LOCKED, UNLOCKED, OPEN, CLOSED, BLOCKED, CLEARED, INTACT, DAMAGED, TAKEN, AVAILABLE, EXHAUSTED, EXPIRED, DISMISSED, REMOVED, UNKNOWN.
     // Example MOVE_ASSET: {"op":"MOVE_ASSET","asset_id":"<id>","to":"<adjacent_area_id>","evidence":"EVOLVED","cause":"<concise in-world cause>","detail":"<updated detail>"}
     // Example SET_ASSET:  {"op":"SET_ASSET","asset_id":"<id>","state":"<VALID_STATE>","count":<n>,"evidence":"EVOLVED","cause":"<concise in-world cause>"}
+    // Example DEPART_ASSET (only when outbound routes are listed on the battlefield): {"op":"DEPART_ASSET","asset_id":"<id>","route_id":"<route_id>","to_site":"<to_site>","travel_minutes":<int>,"purpose":"<why leaving>","evidence":"EVOLVED","cause":"<concise in-world cause>"}
   ],
   "observations": {
     "side_a": {
@@ -61,7 +72,7 @@ Output contract — respond with a single JSON object only:
   "status": "ongoing",
   "resolutionReason": null
 }
-Set "status" to "resolved" (with a short "resolutionReason") only when the encounter genuinely ends (extraction, settled withdrawal, surrender, or enacted agreement). Never leak one side's unseen movements, intentions, or private orders into the other side's observations.`;
+Set "status" to "ongoing", "dormant", or "resolved" (with a short "resolutionReason" for "dormant" or "resolved"). Never leak one side's unseen movements, intentions, or private orders into the other side's observations.`;
 
 /** Build the user prompt for one commander's sealed private order call. */
 export function buildCommanderOrderUserMessage({

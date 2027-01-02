@@ -54,7 +54,7 @@ import { secureRollDie } from '../../public/scripts/multihog/dice-engine.js';
 export const ARENA_LEASE_MS = 3 * 60 * 1000;
 export const ARENA_DEFAULT_DISCUSSION_ROUNDS = 2;
 
-const ALLOWED_NON_COMBAT_OPS = new Set(['SET_ASSET', 'MOVE_ASSET', 'ADD_CONNECTION', 'SET_AREA']);
+const ALLOWED_NON_COMBAT_OPS = new Set(['SET_ASSET', 'MOVE_ASSET', 'ADD_CONNECTION', 'SET_AREA', 'DEPART_ASSET']);
 
 function nowMs() {
     return Date.now();
@@ -74,7 +74,7 @@ export function ensureArenaSchema(database) {
             id TEXT PRIMARY KEY,
             world_id TEXT NOT NULL,
             revision INTEGER NOT NULL CHECK (revision > 0),
-            status TEXT NOT NULL CHECK (status IN ('ready', 'running', 'paused', 'resolved', 'horizon')),
+            status TEXT NOT NULL CHECK (status IN ('ready', 'running', 'paused', 'dormant', 'resolved', 'horizon')),
             clock_minutes INTEGER NOT NULL,
             clock_label TEXT NOT NULL,
             interval_minutes INTEGER NOT NULL CHECK (interval_minutes > 0),
@@ -387,10 +387,10 @@ export function checkClashSpatialEligibility(rawArgs, document) {
  * Validate referee operations against authority, reach/existence, duplicate bell custody,
  * and invented forces before applying through applyDungeonMapTransaction.
  */
-export function validateRefereeOperations({ document, operations, controllers, operationId = 'arena-tx', currentTime = '' }) {
+export function validateRefereeOperations({ document, operations, controllers, operationId = 'arena-tx', currentTime = '', transitContext = null }) {
     const errors = [];
     if (!Array.isArray(operations)) {
-        return { ok: false, errors: ['"operations" must be an array.'], document };
+        return { ok: false, errors: ['"operations" must be an array.'], document, departures: [] };
     }
 
     const existingIds = new Set((document.assets || []).map(a => a.id));
@@ -418,41 +418,55 @@ export function validateRefereeOperations({ document, operations, controllers, o
     }
 
     if (errors.length) {
-        return { ok: false, errors, document };
+        return { ok: false, errors, document, departures: [] };
     }
 
     // Apply via the authoritative dungeon map transaction validator.
     const txResult = operations.length
-        ? applyDungeonMapTransaction(document, { operation_id: operationId, operations }, { currentTime })
-        : { ok: true, document: normalizeDungeonMapDocument(structuredClone(document), document.site), errors: [] };
+        ? applyDungeonMapTransaction(document, { operation_id: operationId, operations }, { currentTime, ...(transitContext ? { transitContext } : {}) })
+        : { ok: true, document: normalizeDungeonMapDocument(structuredClone(document), document.site), departures: [], errors: [] };
 
     if (!txResult.ok) {
         return {
             ok: false,
             errors: (txResult.errors || []).map(e => `${e.code || 'TX_ERROR'} at ${e.path || 'map'}: ${e.hint || e.message || JSON.stringify(e)}`),
             document,
+            departures: [],
         };
     }
 
     const nextDoc = txResult.document;
-
-    // Enforce single bronze-bell custody (no duplicate bell assets).
-    const bellMatches = (nextDoc.assets || []).filter(a => a.id === 'bronze-bell' || /\bbronze\s+bell\b/i.test(String(a.name || '')));
-    if (bellMatches.length !== 1) {
-        errors.push(`Duplicate or missing bell custody detected (found ${bellMatches.length} bell asset(s); must be exactly 1).`);
-        return { ok: false, errors, document };
+    const departures = (Array.isArray(txResult.departures) ? txResult.departures : []).map(dep => ({
+        ...dep,
+        controller: controllers[dep.assetId] || null,
+    }));
+    const departedIds = new Set();
+    for (const dep of departures) {
+        departedIds.add(dep.assetId);
+        for (const item of (Array.isArray(dep.cargo) ? dep.cargo : [])) {
+            if (item?.id) departedIds.add(item.id);
+        }
     }
 
-    // Ensure controller assignments remain intact (location/possession never changes allegiance).
+    // Enforce single bronze-bell custody across the map AND departed cargo combined.
+    const bellOnMap = (nextDoc.assets || []).filter(a => a.id === 'bronze-bell' || /\bbronze\s+bell\b/i.test(String(a.name || '')));
+    const bellInCargo = departures.flatMap(d => (d.cargo || []).filter(a => a.id === 'bronze-bell' || /\bbronze\s+bell\b/i.test(String(a.name || ''))));
+    if (bellOnMap.length + bellInCargo.length !== 1) {
+        errors.push(`Duplicate or missing bell custody detected (found ${bellOnMap.length} on map + ${bellInCargo.length} in departed cargo; must be exactly 1).`);
+        return { ok: false, errors, document, departures: [] };
+    }
+
+    // Ensure controller assignments remain intact (departed units are conserved in departures, never lost).
     for (const assetId of Object.keys(controllers)) {
+        if (departedIds.has(assetId)) continue;
         const exists = (nextDoc.assets || []).some(a => a.id === assetId);
         if (!exists) {
             errors.push(`Controlled asset "${assetId}" disappeared from map document.`);
         }
     }
-    if (errors.length) return { ok: false, errors, document };
+    if (errors.length) return { ok: false, errors, document, departures: [] };
 
-    return { ok: true, errors: [], document: nextDoc };
+    return { ok: true, errors: [], document: nextDoc, departures };
 }
 
 function diffDocuments(beforeDoc, afterDoc) {
@@ -501,6 +515,8 @@ export async function executeArenaRound({
     reverseOrder = false,
     swapLabels = false,
     swapRefereeOrder = false,
+    personas = null,
+    transitContext = null,
     maxRetries = 1,
     rollClashDie = secureRollDie,
     leaseToken = crypto.randomUUID(),
@@ -651,6 +667,7 @@ export async function executeArenaRound({
                 const systemPrompt = buildForumRoundSystemPrompt({
                     siteName: match.sides[sid].name,
                     knowledgeBoundary: true,
+                    persona: personas?.[sid] || null,
                 });
                 const userMessage = buildForumRoundUserMessage({
                     siteBriefing: context.siteBriefing,
@@ -764,11 +781,15 @@ export async function executeArenaRound({
                 reports: view.reports,
                 publicDiscussion: publicDiscussionForOrders,
             });
+            const persona = personas?.[sid] || null;
+            const orderSystemPrompt = persona
+                ? `You are ${persona}\nStay fully in character in your tone, speech, and attitude while issuing real, actionable orders for your side.\n\n${ARENA_COMMANDER_SYSTEM_PROMPT}`
+                : ARENA_COMMANDER_SYSTEM_PROMPT;
             const request = {
                 purpose: 'arena-commander-order',
                 meta: { matchId, round, sideId: sid },
                 messages: [
-                    { role: 'system', content: ARENA_COMMANDER_SYSTEM_PROMPT },
+                    { role: 'system', content: orderSystemPrompt },
                     { role: 'user', content: userMessage },
                 ],
                 profile,
@@ -842,6 +863,15 @@ export async function executeArenaRound({
             swapLabels,
             swapOrder: swapRefereeOrder,
         });
+        if (transitContext?.routes?.length) {
+            allowlist.battlefield.outboundRoutes = transitContext.routes.map(r => ({
+                route_id: r.id,
+                name: r.name || r.id,
+                from_area: r.fromAreaId || null,
+                to_site: r.to,
+                distance_km: r.distance ?? null,
+            }));
+        }
 
         const refereeUserMsg = buildRefereeUserMessage({
             round: allowlist.round,
@@ -877,6 +907,7 @@ export async function executeArenaRound({
 
         let finalParsed = null;
         let finalValidatedDoc = null;
+        let finalDepartures = [];
         let lastRefError = null;
         let clashReceipts = [...clashCache.values()];
 
@@ -969,6 +1000,7 @@ export async function executeArenaRound({
                     controllers: match.controllers,
                     operationId: `${matchId}:r${round}:a${attempt}`,
                     currentTime: nextClockLabel,
+                    transitContext,
                 });
                 if (!validation.ok) {
                     lastRefError = validation.errors.join(' | ');
@@ -988,15 +1020,18 @@ export async function executeArenaRound({
                     throw new Error(lastRefError);
                 }
 
-                // Enforce binding ResolveClash casualties so losses cannot be ignored or softened.
+                // Enforce binding ResolveClash casualties across both map assets AND departed carriers.
                 let nextDoc = validation.document;
+                let nextDepartures = validation.departures;
                 if (clashReceipts.length) {
-                    const reconciled = reconcileClashCasualties(nextDoc, [], clashReceipts, { currentTime: nextClockLabel });
+                    const reconciled = reconcileClashCasualties(nextDoc, nextDepartures, clashReceipts, { currentTime: nextClockLabel });
                     nextDoc = reconciled.document;
+                    nextDepartures = reconciled.departures;
                 }
 
                 finalParsed = parsed;
                 finalValidatedDoc = nextDoc;
+                finalDepartures = nextDepartures;
                 lastRefError = null;
                 break;
             } catch (error) {
@@ -1050,9 +1085,11 @@ export async function executeArenaRound({
         const rawStatus = String(finalParsed.status || 'ongoing').toLowerCase();
         const nextStatus = rawStatus === 'resolved'
             ? 'resolved'
-            : (round >= match.maxRounds ? 'horizon' : 'ready');
-        const resolutionReason = nextStatus === 'resolved'
-            ? String(finalParsed.resolutionReason || 'Encounter resolved.').slice(0, 300)
+            : rawStatus === 'dormant'
+                ? 'dormant'
+                : (round >= match.maxRounds ? 'horizon' : 'ready');
+        const resolutionReason = ['resolved', 'dormant'].includes(nextStatus)
+            ? String(finalParsed.resolutionReason || (nextStatus === 'dormant' ? 'No active confrontation warranted.' : 'Encounter resolved.')).slice(0, 300)
             : (nextStatus === 'horizon' ? `Reached ${match.maxRounds}-round horizon.` : null);
 
         const nextHistory = [
@@ -1081,6 +1118,7 @@ export async function executeArenaRound({
         const rulings = {
             operations: finalParsed.operations ?? [],
             clashReceipts,
+            departures: finalDepartures,
             observationsBySide: filteredObsBySide,
             status: nextStatus,
             resolutionReason,
