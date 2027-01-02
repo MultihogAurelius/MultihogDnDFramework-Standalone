@@ -9,7 +9,7 @@ export function mountWorldForum(section, setExpanded, { onSettingsChange } = {})
     const openPolicyBox = section.querySelector('[data-forum-open-policy]');
     const posts = new Map();
     let enabled = false, ready = false, busy = false, connected = false;
-    let dedicated = false, knowledgeBoundary = true;
+    let dedicated = false, knowledgeBoundary = true, errorMessage = '';
     let source = null, worldId = '', frame = 0;
 
     function paint() {
@@ -32,9 +32,10 @@ export function mountWorldForum(section, setExpanded, { onSettingsChange } = {})
             if (dedicatedBox) { dedicatedBox.checked = dedicated; dedicatedBox.disabled = busy || !connected || !ready; }
             if (openPolicyBox) { openPolicyBox.checked = !knowledgeBoundary; openPolicyBox.disabled = busy || !connected || !ready; }
         }
-        status.textContent = !connected ? (ready ? 'Reconnecting…' : 'Connecting to the Writers’ Room…')
-            : !enabled ? 'Writers’ Room is disabled for this world.'
-                : posts.size ? '' : 'No posts yet. Advance the world to give its site GMs a turn.';
+        status.textContent = errorMessage ? errorMessage
+            : !connected ? (ready ? 'Reconnecting…' : 'Connecting to the Writers’ Room…')
+                : !enabled ? 'Writers’ Room is disabled for this world.'
+                    : posts.size ? '' : 'No posts yet. Advance the world to give its site GMs a turn.';
         feed.replaceChildren();
         for (const post of ordered) {
             if (filter.value && post.thread !== Number(filter.value)) continue;
@@ -60,6 +61,7 @@ export function mountWorldForum(section, setExpanded, { onSettingsChange } = {})
         source = null;
         worldId = '';
         ready = connected = enabled = false;
+        errorMessage = '';
         posts.clear();
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
@@ -83,17 +85,30 @@ export function mountWorldForum(section, setExpanded, { onSettingsChange } = {})
             for (const sequence of posts.keys()) if (sequence <= update.floor) posts.delete(sequence);
             for (const post of update.posts) posts.set(post.sequence, post);
             ready = connected = true;
+            errorMessage = '';
             enabled = update.enabled;
             dedicated = Boolean(update.dedicated);
             knowledgeBoundary = update.knowledgeBoundary !== false;
             schedulePaint();
         });
         stream.addEventListener('forum-unavailable', () => {
-            if (source === stream) close();
+            if (source !== stream) return;
+            stream.close();
+            source = null;
+            ready = connected = false;
+            errorMessage = 'Writers’ Room stream is unavailable. Try reopening it, or restart the server if it was recently updated.';
+            schedulePaint();
         });
         stream.onerror = () => {
             if (source !== stream) return;
-            if (stream.readyState === EventSource.CLOSED) { close(); return; }
+            if (stream.readyState === EventSource.CLOSED) {
+                stream.close();
+                source = null;
+                connected = false;
+                errorMessage = 'Could not connect to the Writers’ Room stream. Try reopening it, or restart the server if it was recently updated.';
+                schedulePaint();
+                return;
+            }
             connected = false;
             schedulePaint();
         };
