@@ -12,6 +12,8 @@ The generation status, combat banner, and Direct Pilot preview share an anchored
 
 Tracker cards, detached displays, day/night badges, scene markup, and independent simulation status nodes skip unchanged writes. The independent panel retains its existing server status and timeline refreshes and paints the live preview from the dedicated stream.
 
+Game Cartridge loads may acknowledge the scheduler alongside global and campaign configuration because the State Tracker & Narrator Rules group includes time/date formatting. The [catalog refresh guard](../public/scripts/extensions/multihog/src/state/sqlite-state-store.js) accepts that scheduler revision for cartridge loads, including unchanged revisions, and still requires the refreshed revision to reach the acknowledged revision. [Client regression tests](../public/scripts/extensions/multihog/tests/game-system-approval-client.test.js) cover both successful cases and rejected stale, malformed, or unexpected component acknowledgements.
+
 ## Offline verification
 
 The extension tests cover terminal row identity, mutable entries, bounded-feed eviction, rapid event bursts and clear, inactive/background routing, preservation of a mounted records view while replacement is loading, and rejection of results from detached chat views. The Jest generation suites cover assistant snapshot deduplication, streaming, interrupts, canonical finalization, cancellation, retries, and reconnection. These are counts of DOM operations and render calls in offline fixtures.

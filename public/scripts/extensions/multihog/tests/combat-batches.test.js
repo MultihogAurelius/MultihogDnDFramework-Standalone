@@ -14,7 +14,7 @@ function fixture(size, opening = true) {
 }
 
 describe('combat scheduling', () => {
-    it.each([1, 4])('hands a player-first opening to the player without resolving the pending shot (size %i)', combatBatchSize => {
+    it.each([[1, true], [1, false], [4, true], [4, false]])('hands a player-first opening to the player without resolving the pending shot (size %i, CYOA %s)', (combatBatchSize, cyoaEnabled) => {
         const tracker = fixture(1);
         tracker.currentMemo = tracker.currentMemo.replace('ROUND 2', 'ROUND 1').replace('Raiders (15) -> Hero (12)', 'Hero (23) -> Raider 1 (13)');
         tracker.combatSchedule = createSchedule([
@@ -22,11 +22,12 @@ describe('combat scheduling', () => {
             { role: 'enemies', members: ['Raider 1'], total: 13 },
         ], run.id, 'message');
         const repository = { getComponent: () => ({ value: tracker, revision: 1 }), recordGenerationActivity() {} };
-        const promptSnapshot = { components: { 'global-config': { value: { combatBatchSize } } } };
+        const promptSnapshot = { components: { 'global-config': { value: { enabled: true, syspromptModules: { CYOA_mode: cyoaEnabled }, combatBatchSize } } } };
         const batch = prepareBatch(repository, { ...run, promptSnapshot }, {}, { payload: { mes: 'I fire an arrow.' } }, 0);
         expect(batch).toMatchObject({ closing: true, rolls: '', plan: { playerRound: 1, slice: [] } });
         expect(batch.instruction.content).toContain('No actions, rolls');
-        expect(batch.instruction.content).toContain('Offer choices');
+        if (cyoaEnabled) expect(batch.instruction.content).toContain('Offer choices');
+        else expect(batch.instruction.content).not.toContain('Offer choices');
     });
 
     it('resolves the player alone before wrapping to the first enemy', () => {

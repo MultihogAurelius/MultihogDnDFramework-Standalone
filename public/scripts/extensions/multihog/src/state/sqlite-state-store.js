@@ -705,6 +705,7 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     const clearsModules = route === '/api/multihog/custom-modules/clear';
     const npcPreferences = route === '/api/multihog/npc-card/preferences/commit';
     const trackerModules = route === '/api/multihog/tracker/modules/commit';
+    const loadsCartridge = route === '/api/multihog/cartridges/load';
     const writesTracker = clearsModules || npcPreferences;
     const assertCurrent = () => {
         if (!context || context.viewSignal?.aborted || chatId !== activeCampaignId || epoch !== campaignLoadEpoch
@@ -764,7 +765,7 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         revisionConflict = Object.assign(new Error('Cartridge library acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
         throw revisionConflict;
     }
-    if (route === '/api/multihog/cartridges/load' && (result.ok !== true || result.chatId !== chatId
+    if (loadsCartridge && (result.ok !== true || result.chatId !== chatId
         || result.cartridgeId !== intent.cartridgeId || JSON.stringify(result.groups) !== JSON.stringify(intent.groups)
         || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] < context.globalView.revision
         || !Number.isSafeInteger(result.revisions?.['campaign-config']) || result.revisions['campaign-config'] < context.campaignView.revision)) {
@@ -802,7 +803,8 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         await refreshDatabaseCampaign(chatId, { includeGlobal: true });
         if (epoch === campaignLoadEpoch && chatId === activeCampaignId) {
             for (const [component, revision] of Object.entries(result.revisions || {})) {
-                if (!['global-config', 'campaign-config', 'tracker', ...(trackerModules ? ['scheduler'] : [])].includes(component) || !Number.isSafeInteger(revision)
+                // Cartridge time-format fields belong to the scheduler, even when their values are unchanged.
+                if (!['global-config', 'campaign-config', 'tracker', ...(trackerModules || loadsCartridge ? ['scheduler'] : [])].includes(component) || !Number.isSafeInteger(revision)
                     || (component === 'global-config' ? globalRevision : Number(campaignRevisions.get(component) || 0)) < revision) {
                     throw new Error('The refreshed catalog/component view is older than its acknowledged commit.');
                 }

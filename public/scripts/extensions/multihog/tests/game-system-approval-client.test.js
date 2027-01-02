@@ -3,13 +3,14 @@ const service = vi.hoisted(() => ({ post: vi.fn(), beginWrite: vi.fn(), finishWr
 vi.mock('../../../app-state-client.js', () => ({ appStateClient: service }));
 
 describe('atomic acknowledged Game System approval client', () => {
-    let store, global, campaign, tracker, posted;
+    let store, global, campaign, tracker, scheduler, posted;
     const json = body => new Response(JSON.stringify(body), { status: 200 });
     beforeEach(async () => {
         vi.resetModules(); vi.resetAllMocks();
         global = { revision: 4, value: {} }; campaign = { revision: 2, value: {} }; tracker = { revision: 0, value: {} }; posted = [];
+        scheduler = { revision: 0, value: {} };
         service.post.mockImplementation(async (url, body) => {
-            if (url === '/api/multihog/bootstrap') return json({ global: structuredClone(global), campaign: body.chatId ? { 'campaign-config': structuredClone(campaign), tracker: structuredClone(tracker) } : {} });
+            if (url === '/api/multihog/bootstrap') return json({ global: structuredClone(global), campaign: body.chatId ? { 'campaign-config': structuredClone(campaign), tracker: structuredClone(tracker), scheduler: structuredClone(scheduler) } : {} });
             if (url === '/api/worldinfo/scope/get') return json({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } });
             if (url === '/api/multihog/game-systems/approve') {
                 posted.push(structuredClone(body));
@@ -196,6 +197,26 @@ describe('atomic acknowledged Game System approval client', () => {
         expect(posted).toEqual([{ cartridgeId: 'stored', groups: ['stateTracker'], chatId: 'original',
             expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'load' }]);
         expect(store.readStateComponent('campaign-config', { fields: ['narrativePacing'] }).value.narrativePacing).toBe('downtime');
+    });
+    it.each([0, 1])('cartridge loading confirms scheduler revision %i for time-format fields', async revision => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/cartridges/load') return original(url, body);
+            scheduler = { revision, value: revision ? { use24hTime: true, useDdMmYyFormat: true } : {} };
+            return Promise.resolve(json({ ok: true, chatId: body.chatId, cartridgeId: body.cartridgeId, groups: body.groups,
+                revisions: { 'global-config': 4, 'campaign-config': 2, scheduler: revision } }));
+        });
+        await expect(store.loadCartridgeValues('stored', ['stateTracker'], { context: context() })).resolves.toMatchObject({ ok: true });
+        expect(store.readStateComponent('scheduler', { fields: ['use24hTime', 'useDdMmYyFormat'] })).toMatchObject({ revision, value: scheduler.value });
+        expect(store.getStateStoreStatus().unsafe).toBe(false);
+    });
+    it.each([{ scheduler: 1 }, { scheduler: '0' }, { map: 0 }])('cartridge loading rejects unconfirmed component revisions %j', async revisions => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/cartridges/load'
+            ? Promise.resolve(json({ ok: true, chatId: body.chatId, cartridgeId: body.cartridgeId, groups: body.groups,
+                revisions: { 'global-config': 4, 'campaign-config': 2, ...revisions } })) : original(url, body));
+        await expect(store.loadCartridgeValues('stored', ['stateTracker'], { context: context() })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
+        await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 4 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
     });
     it('a rejected cartridge load leaves the settings queue available for another action', async () => {
         const original = service.post.getMockImplementation();
