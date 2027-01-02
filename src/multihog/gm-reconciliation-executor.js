@@ -163,6 +163,7 @@ export async function executeReconciliationInterval({
     intervalMinutes,
     foreignExpeditions = [],
     history = [],
+    homeObservations = [],
     transitContext = null,
     priorDepartures = [],
     trackedIds = [],
@@ -206,6 +207,7 @@ export async function executeReconciliationInterval({
             nextClockLabel,
             intervalMinutes,
             history,
+            homeObservations,
             outboundRoutes,
             domesticNote,
         });

@@ -224,18 +224,21 @@ describe('Two-agent reconciliation (experimental alternative to 3-agent GM Arena
         expect(r1.departures).toHaveLength(1);
         expect(r1.document.assets.some(a => a.id === 'brackenford-messenger')).toBe(false);
 
-        // Interval 2 with departed messenger absent from map succeeds cleanly.
+        // Interval 2 with departed messenger absent from map succeeds cleanly and carries homeObservations forward without leaking private mandate.
+        let r2HomePrompt = '';
         const r2 = await executeReconciliationInterval({
             document: r1.document,
             clockMinutes: r1.clockMinutes,
             intervalMinutes: 60,
             foreignExpeditions: r1.expeditions,
+            homeObservations: [{ clockLabel: r1.clockLabel, summary: r1.homeObservation.summary }],
             priorDepartures: r1.departures,
             trackedIds: Object.keys(fx.controllers),
             transitContext: fx.transitContext,
             provider: {
                 async *dispatch(req) {
                     if (req.purpose === 'recon-home-evolution') {
+                        r2HomePrompt = req.messages[1].content;
                         yield { type: 'delta', text: JSON.stringify({ noop: true }) };
                     } else {
                         yield { type: 'delta', text: JSON.stringify({ operation_id: 'recon-r2', operations: [], expeditionNotes: {}, homeObservation: { summary: 'Quiet.', preservedDomestic: [], foreignSightings: [] } }) };
@@ -245,5 +248,8 @@ describe('Two-agent reconciliation (experimental alternative to 3-agent GM Arena
             },
         });
         expect(r2.ok).toBe(true);
+        expect(r2HomePrompt).toContain('PRIOR LOCAL OBSERVATIONS');
+        expect(r2HomePrompt).toContain('Gate probe held; messenger left north.');
+        expect(r2HomePrompt).not.toContain('Probe gate.');
     });
 });

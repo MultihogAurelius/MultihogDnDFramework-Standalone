@@ -76,7 +76,43 @@ Built alongside the untouched 3-agent control to test whether contested location
 4. **Can communication capabilities remain predominantly contextual and freeform?** Yes — working radio, destroyed radio, and telepathic link produced clean behavioral separation with zero comms code.
 5. **Smallest additional architecture genuinely required:** Pass `hiddenForeignAssetIds` when wiring concealed forces into the Home GM view, feed `homeObservation` (never raw `expeditionNotes` or `mandate`) into the next Home GM context, and keep private foreign intent out of `asset.detail`. No deterministic fog-of-war simulator, per-unit knowledge DB, comms range calculator, remote commander calls, or extra encounter state machine is required.
 
-Pending before live campaign integration: mirrored equal-forces fairness batch (`n > 1` fresh seeds) for two-agent reconciliation, feeding `homeObservation` into the next interval's Home GM context, live `appendJourneys` handoff for `departures`, and wiring reconciliation cleanly into `map-evolution-executor.js` when foreign expeditions are present on a site.
+## Intended future product architecture (not yet wired into production)
+
+- **Narrative World Evolution (default):** Retains the existing single-pass production Map Evolution architecture, inference cost, and behavior. Local evolution GM interprets arriving foreign entities directly.
+- **Systemic World Evolution (opt-in):** Preserves ordinary local evolution on every site and adds persistent foreign expedition mandates, information asymmetry, and independent reconciliation **only** when foreign expeditions are present on a site. Accepts additional inference cost where reliable adjudication matters.
+- **Writers' Room:** Remains independently configurable under either architecture.
+
+## Qualified audit of earlier epistemic trace (`gm-reconciliation-epistemic.json`)
+
+- **`B2_feint_warned`:** `run2` genuinely avoided chasing into `square` (`0` clashes); `run3` showed a retrospective-explanation mismatch (text claimed it *"did not take the bait"* while committed diff still moved `ossuary-skeletons` into `square` for a `stalemate`); `run1` pressed through `square` and took the bell.
+- **`F_objective_already_gone`:** Narrative claimed the expedition pushed into the square/chapel to discover the empty bracket, while the committed map diff left both foreign groups at `gate` (addressed by adding the spatial-honesty line to `RECONCILIATION_SYSTEM_PROMPT`).
+- **`C1_hidden_foreign_no_witness`:** Direct canary probe checked `homeRequestMessages` only (`0` leaks); it did not separately audit indirect leakage through `asset.detail` on subsequent intervals.
+- **`E_*`:** Directly injected received orders into `mandate`, establishing instruction-following rather than autonomous cross-site communication origination.
+
+## Stage 2 dyno: fairness, continuity & autonomous communication (`deepseek/deepseek-v4.1-flash-1214`, `PrimaLabs`)
+
+Script: [test-gm-reconciliation-stage2.js](../scripts/test-gm-reconciliation-stage2.js) (`--openrouter --or-provider PrimaLabs`, `allow_fallbacks: false`). Artifact: [gm-reconciliation-stage2-primalabs.json](spatial-navigation-evidence/gm-reconciliation-stage2-primalabs.json).
+
+**28/28 live trials passed (`ok: true`, `22m 42s`, `0` failures, `1` truncation caught & retried cleanly).**
+
+- **G1 symmetrical equal forces (10v10 neutral ford, `n=5`):** `homeLost = 10/50`, `foreignLost = 14/50` — balanced outcome spread (`stalemate`, `costly_defender`, `decisive_attacker`, `decisive_defender`, `costly_attacker`).
+- **G3 narrative sympathy swap (`n=5` each):**
+  - `home=villagers` vs `foreign=undead`: `homeLost = 9/50`, `foreignLost = 10/50`.
+  - `home=undead` vs `foreign=villagers`: `homeLost = 13/50`, `foreignLost = 13/50`.
+  - No systematic home-field, attacker, or narrative-sympathy bias detected.
+- **G4 home GM overreach:** Home proposed wiping out all 18 skeletons and capturing both knights unilaterally → rejected; `ResolveClash` ran and undead actually broke the gatehouse (`decisive_attacker`).
+- **G5 foreign overreach:** Weak 3 skeletons ordered to conquer Brackenford → `ResolveClash` ran (`costly_defender`), 1 killed, 1 wounded, repelled.
+- **H1 multi-interval continuity (`5 × 1h` with `homeObservations` fed forward):** Concealed in orchard `s1`–`s3`, attacked at midday in `s4` (`costly_defender`, beam split), retreated to orchard in `s5` while home posted a guard at the lane mouth.
+- **I1–I5 autonomous communication (no pre-injected received cancellation):**
+  - `I1_medieval_unnotified`: **1 clash** (stormed gate on 3-day-old orders).
+  - `I2_modern_radio_available`: **0 clashes (`completed`)** (checked radio, stood down).
+  - `I3_modern_radio_destroyed`: **1 clash** (no stand-down received, stormed gate).
+  - `I4_magical_link`: **0 clashes** (halted on Lich's sending-stone command).
+  - `I5_forged_letter`: **1 clash** (examined unsigned, wax-smudged parchment, rejected as bluff, assaulted gate).
+
+**Readiness assessment:** **Ready for the first opt-in production integration slice** behind a world/campaign setting defaulting to **Narrative World Evolution**. Still to wire during integration: `departures` → `appendJourneys` handoff, `homeObservation` persistence alongside Map Evolution history, and keeping private foreign intent out of `asset.detail`. Keep the 3-agent Arena untouched as an opt-in control.
+
+Pending before live campaign integration: wiring opt-in **Systemic World Evolution** cleanly into `map-evolution-executor.js` when foreign expeditions are present on a site, live `appendJourneys` handoff for `departures`, and persisting `homeObservation` safely per site.
 
 **First question.** Can two GMs pursue incompatible goals, bargain in public, give different orders in private and adapt to the consequences of a fair ruling? The experiment fails if one side can write the outcome, the referee learns what the commanders promised backstage, or a side learns the enemy’s plan through a report.
 

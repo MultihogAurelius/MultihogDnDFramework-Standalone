@@ -28,6 +28,7 @@ General mechanics:
 - Support both military and nonmilitary mandates (e.g., merchants, delegates, scouts, refugees) using ordinary map operations (MOVE_ASSET, SET_ASSET, ADD_ASSET only for genuinely new non-expedition props/domestic items when proposed, SET_CONNECTION, SET_AREA, DEPART_ASSET).
 - Multi-hop movement is allowed when feasible in the elapsed interval: emit one MOVE_ASSET per connected hop in sequence.
 - On MOVE_ASSET, include an updated "detail" if the existing detail mentions the old location. Never put "count" on MOVE_ASSET; use a separate SET_ASSET.
+- Spatial honesty: never claim in expeditionNotes or homeObservation that an entity entered a room or discovered an item unless its committed MOVE_ASSET operations actually moved it there (or within explicit sight lines).
 - Every operation MUST use evidence "EVOLVED" and a concise in-world "cause".
 - Valid living states: ACTIVE, ALERT, IDLE, DORMANT, FLEEING, LEFT, CAPTURED, DEAD, DESTROYED.
 - Valid non-living states: INTACT, DAMAGED, DESTROYED, AVAILABLE, TAKEN, EXHAUSTED, OPEN, CLOSED, LOCKED, BLOCKED, CLEARED, ARMED, TRIGGERED, DEACTIVATED.
@@ -57,6 +58,7 @@ export function buildHomeEvolutionUserMessage({
     nextClockLabel,
     intervalMinutes,
     history = [],
+    homeObservations = [],
     outboundRoutes = [],
     domesticNote = '',
 }) {
@@ -70,6 +72,10 @@ export function buildHomeEvolutionUserMessage({
             '## OUTGOING ROUTES\n' +
             outboundRoutes.map(r => `- route_id: ${r.id} | name: ${r.name || r.id} | from_area: ${r.fromAreaId || 'any'} | to_site: ${r.to} | distance_km: ${r.distance ?? 'unknown'}`).join('\n'),
         );
+    }
+    if (homeObservations?.length) {
+        const recentObs = homeObservations.slice(-4);
+        sections.push(`## PRIOR LOCAL OBSERVATIONS (HOME VIEW ONLY)\n${recentObs.map(o => `- ${o.clockLabel}: ${o.summary}`).join('\n')}`);
     }
     if (history?.length) {
         const recent = history.slice(-6);
