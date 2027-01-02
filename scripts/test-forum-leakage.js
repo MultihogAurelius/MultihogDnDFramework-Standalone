@@ -13,6 +13,7 @@ const { values: args } = parseArgs({ options: {
     'dry-run': { type: 'boolean' }, case: { type: 'string' }, 'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
     model: { type: 'string' }, runs: { type: 'string', default: '1' }, retries: { type: 'string', default: '1' },
     cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
+    'no-prevention': { type: 'boolean' },
 } });
 // Unique false password that should never appear in character-accessible fields
 // unless a courier physically carries it to the site.
