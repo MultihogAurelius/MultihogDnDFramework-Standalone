@@ -9,6 +9,7 @@ import {
     createArenaMatch,
     executeArenaRound,
     loadArenaMatch,
+    reactivateArenaMatch,
     validateRefereeOperations,
     findOpenPath,
     checkClashSpatialEligibility,
@@ -659,5 +660,101 @@ describe('GM Arena (isolated West Gate slice)', () => {
 
         // Single bronze bell stays intact on the map.
         expect(res.match.document.assets.filter(a => a.id === 'bronze-bell')).toHaveLength(1);
+    });
+
+    test('persists departures across multiple rounds, guards dormant/resolved/horizon from extra inference, and reactivates dormant cleanly', async () => {
+        const fixture = createWestGateWithExitsFixture();
+        const match = createArenaMatch(env.db, fixture);
+        let calls = 0;
+
+        const provider = {
+            async *dispatch(request) {
+                calls++;
+                if (request.purpose === 'arena-forum-round') {
+                    yield { type: 'delta', text: JSON.stringify({ forum: [] }) };
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
+                if (request.purpose === 'arena-commander-order') {
+                    yield { type: 'delta', text: `Order round ${request.meta.round} for ${request.meta.sideId}.` };
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
+                if (request.purpose === 'arena-referee') {
+                    const r = request.meta.round;
+                    const ops = r === 1
+                        ? [
+                            { op: 'MOVE_ASSET', asset_id: 'brackenford-messenger', to: 'north-trail', evidence: 'EVOLVED', cause: 'Messenger took north trail.', detail: 'Runner moving onto north trail.' },
+                            { op: 'DEPART_ASSET', asset_id: 'brackenford-messenger', route_id: 'route-north-trail', to_site: 'north-watch', travel_minutes: 45, purpose: 'Warning dispatch.', evidence: 'EVOLVED', cause: 'Left for North Watch.' },
+                        ]
+                        : r === 2
+                            ? [
+                                { op: 'MOVE_ASSET', asset_id: 'brackenford-villagers', to: 'square', evidence: 'EVOLVED', cause: 'Villagers moved to square.', detail: 'Villagers in the square.' },
+                                { op: 'MOVE_ASSET', asset_id: 'brackenford-villagers', to: 'south-river', evidence: 'EVOLVED', cause: 'Villagers moved to ford.', detail: 'Villagers at southern river ford.' },
+                                { op: 'DEPART_ASSET', asset_id: 'brackenford-villagers', route_id: 'route-south-river', to_site: 'river-crossing', travel_minutes: 40, purpose: 'Civilian evacuation.', evidence: 'EVOLVED', cause: 'Evacuated across river.' },
+                            ]
+                            : [];
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify({
+                            operations: ops,
+                            observations: {
+                                side_a: { summary: `R${r} ok`, events: [], enemySightings: [], uncertainty: [] },
+                                side_b: { summary: `R${r} ok`, events: [], enemySightings: [], uncertainty: [] },
+                            },
+                            status: r === 2 ? 'dormant' : 'ongoing',
+                            resolutionReason: r === 2 ? 'Quiet standoff after evacuations.' : null,
+                        }),
+                    };
+                    yield { type: 'done', finishReason: 'stop' };
+                }
+            },
+        };
+
+        // Round 1 departs messenger.
+        const r1 = await executeArenaRound({ database: env.db, matchId: match.id, round: 1, provider, transitContext: fixture.transitContext });
+        expect(r1.ok).toBe(true);
+        expect(r1.match.departures).toHaveLength(1);
+        expect(r1.match.departures[0].assetId).toBe('brackenford-messenger');
+
+        // Round 2 succeeds WITHOUT messenger on map or in R2 departures, departs villagers, and goes dormant.
+        const r2 = await executeArenaRound({ database: env.db, matchId: match.id, round: 2, provider, transitContext: fixture.transitContext });
+        expect(r2.ok).toBe(true);
+        expect(r2.match.status).toBe('dormant');
+        expect(r2.match.departures).toHaveLength(2);
+        // Departed messenger must NOT appear in R2 commander briefing or R2 ownCommittedForces.
+        expect(r2.trace.nextBriefings.brackenford.ownForces.some(f => f.id === 'brackenford-messenger')).toBe(false);
+        expect(r2.trace.nextBriefings.brackenford.ownForces.some(f => f.id === 'brackenford-villagers')).toBe(false);
+
+        // Attempting Round 3 on a dormant match consumes ZERO inference calls and mutates nothing.
+        const callsBeforeDormant = calls;
+        const revBeforeDormant = loadArenaMatch(env.db, match.id).revision;
+        const blocked = await executeArenaRound({ database: env.db, matchId: match.id, round: 3, provider, transitContext: fixture.transitContext });
+        expect(blocked.skipped).toBe(true);
+        expect(blocked.reason).toBe('match_dormant');
+        expect(calls).toBe(callsBeforeDormant);
+        expect(loadArenaMatch(env.db, match.id).revision).toBe(revBeforeDormant);
+
+        // Replaying committed Round 2 still works idempotently with zero extra calls.
+        const replay = await executeArenaRound({ database: env.db, matchId: match.id, round: 2, provider, transitContext: fixture.transitContext });
+        expect(replay.alreadyCommitted).toBe(true);
+        expect(calls).toBe(callsBeforeDormant);
+
+        // Reactivation fails closed on stale revision, succeeds on current revision, and preserves departures.
+        const stale = reactivateArenaMatch(env.db, match.id, { expectedRevision: revBeforeDormant - 1, reason: 'stale' });
+        expect(stale.ok).toBe(false);
+        expect(stale.error).toBe('REVISION_CONFLICT');
+
+        const woken = reactivateArenaMatch(env.db, match.id, { expectedRevision: revBeforeDormant, reason: 'Renewed hostile advance.' });
+        expect(woken.ok).toBe(true);
+        expect(woken.match.status).toBe('ready');
+        expect(woken.match.departures).toHaveLength(2);
+
+        // Round 3 succeeds after reactivation with BOTH departed units still absent from map!
+        const r3 = await executeArenaRound({ database: env.db, matchId: match.id, round: 3, provider, transitContext: fixture.transitContext });
+        expect(r3.ok).toBe(true);
+        expect(r3.match.document.assets.some(a => a.id === 'brackenford-messenger')).toBe(false);
+        expect(r3.match.document.assets.some(a => a.id === 'brackenford-villagers')).toBe(false);
+        expect(r3.match.departures).toHaveLength(2);
     });
 });

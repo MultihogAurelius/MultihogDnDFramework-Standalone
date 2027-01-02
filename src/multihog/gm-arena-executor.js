@@ -87,6 +87,7 @@ export function ensureArenaSchema(database) {
             reports_json TEXT NOT NULL CHECK (json_valid(reports_json)),
             prior_orders_json TEXT NOT NULL CHECK (json_valid(prior_orders_json)),
             history_json TEXT NOT NULL CHECK (json_valid(history_json)),
+            departures_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(departures_json)),
             resolution_reason TEXT,
             lease_token TEXT,
             lease_expires_at INTEGER,
@@ -107,6 +108,11 @@ export function ensureArenaSchema(database) {
             PRIMARY KEY (match_id, round, phase, item_key)
         ) STRICT;
     `);
+    // Additive migration for databases created before durable departure tracking.
+    const cols = database.prepare('PRAGMA table_info(multihog_arena_matches)').all().map(c => c.name);
+    if (!cols.includes('departures_json')) {
+        database.exec('ALTER TABLE multihog_arena_matches ADD COLUMN departures_json TEXT NOT NULL DEFAULT \'[]\' CHECK (json_valid(departures_json));');
+    }
 }
 
 function withTransaction(database, fn) {
@@ -237,9 +243,9 @@ export function createArenaMatch(database, fixture, { matchId = crypto.randomUUI
             INSERT INTO multihog_arena_matches (
                 id, world_id, revision, status, clock_minutes, clock_label, interval_minutes,
                 max_rounds, current_round, document_json, controllers_json, sides_json,
-                sightings_json, reports_json, prior_orders_json, history_json,
+                sightings_json, reports_json, prior_orders_json, history_json, departures_json,
                 created_at, updated_at
-            ) VALUES (?, ?, 1, 'ready', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, '[]', ?, ?)
+            ) VALUES (?, ?, 1, 'ready', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)
         `).run(
             matchId,
             worldId,
@@ -282,6 +288,7 @@ export function loadArenaMatch(database, matchId) {
         reports: JSON.parse(row.reports_json),
         priorOrders: JSON.parse(row.prior_orders_json),
         history: JSON.parse(row.history_json),
+        departures: JSON.parse(row.departures_json || '[]'),
         resolutionReason: row.resolution_reason,
         leaseToken: row.lease_token,
         leaseExpiresAt: row.lease_expires_at,
@@ -306,6 +313,41 @@ export function acquireArenaLease(database, matchId, { leaseToken = crypto.rando
 function releaseArenaLease(database, matchId, leaseToken) {
     database.prepare('UPDATE multihog_arena_matches SET lease_token = NULL, lease_expires_at = NULL WHERE id = ? AND lease_token = ?')
         .run(matchId, leaseToken);
+}
+
+/**
+ * Explicitly reactivate a dormant encounter (e.g. when a future GM or world event
+ * warrants renewed tactical adjudication). Fails closed on revision mismatch and
+ * never reopens resolved or horizon-exhausted encounters.
+ */
+export function reactivateArenaMatch(database, matchId, { expectedRevision, reason = 'Renewed local development warrants adjudication.' } = {}) {
+    return withTransaction(database, () => {
+        const row = database.prepare('SELECT revision, status, clock_label, current_round, history_json FROM multihog_arena_matches WHERE id = ?').get(matchId);
+        if (!row) return { ok: false, error: 'NOT_FOUND' };
+        if (expectedRevision !== undefined && row.revision !== expectedRevision) {
+            return { ok: false, error: 'REVISION_CONFLICT' };
+        }
+        if (row.status !== 'dormant') {
+            return { ok: false, error: `CANNOT_REACTIVATE_${String(row.status || '').toUpperCase()}` };
+        }
+        const history = JSON.parse(row.history_json || '[]');
+        history.push({
+            round: row.current_round,
+            clockLabel: row.clock_label,
+            summary: `Encounter reactivated: ${String(reason || '').slice(0, 240)}`,
+        });
+        const nextRevision = row.revision + 1;
+        database.prepare(`
+            UPDATE multihog_arena_matches SET
+                revision = ?,
+                status = 'ready',
+                resolution_reason = NULL,
+                history_json = ?,
+                updated_at = ?
+            WHERE id = ? AND revision = ? AND status = 'dormant'
+        `).run(nextRevision, JSON.stringify(history), nowMs(), matchId, row.revision);
+        return { ok: true, match: loadArenaMatch(database, matchId) };
+    });
 }
 
 /**
@@ -387,7 +429,7 @@ export function checkClashSpatialEligibility(rawArgs, document) {
  * Validate referee operations against authority, reach/existence, duplicate bell custody,
  * and invented forces before applying through applyDungeonMapTransaction.
  */
-export function validateRefereeOperations({ document, operations, controllers, operationId = 'arena-tx', currentTime = '', transitContext = null }) {
+export function validateRefereeOperations({ document, operations, controllers, operationId = 'arena-tx', currentTime = '', transitContext = null, priorDepartures = [] }) {
     const errors = [];
     if (!Array.isArray(operations)) {
         return { ok: false, errors: ['"operations" must be an array.'], document, departures: [] };
@@ -440,28 +482,41 @@ export function validateRefereeOperations({ document, operations, controllers, o
         ...dep,
         controller: controllers[dep.assetId] || null,
     }));
-    const departedIds = new Set();
-    for (const dep of departures) {
-        departedIds.add(dep.assetId);
-        for (const item of (Array.isArray(dep.cargo) ? dep.cargo : [])) {
-            if (item?.id) departedIds.add(item.id);
+
+    // Collect every departed asset ID (carrier + cargo) across BOTH prior rounds AND this transaction.
+    const collectDepartedIds = (list) => {
+        const ids = new Set();
+        for (const dep of (Array.isArray(list) ? list : [])) {
+            if (dep?.assetId) ids.add(dep.assetId);
+            for (const item of (Array.isArray(dep?.cargo) ? dep.cargo : [])) {
+                if (item?.id) ids.add(item.id);
+            }
+        }
+        return ids;
+    };
+    const priorDepartedIds = collectDepartedIds(priorDepartures);
+    const currentDepartedIds = collectDepartedIds(departures);
+    const allDepartedIds = new Set([...priorDepartedIds, ...currentDepartedIds]);
+
+    // General unique-asset custody invariant across map assets + prior departures + current departures.
+    // Prevents recreating a departed asset, losing a controlled asset, or duplicating any tracked ID.
+    const mapIdCounts = new Map();
+    for (const asset of (nextDoc.assets || [])) {
+        mapIdCounts.set(asset.id, (mapIdCounts.get(asset.id) || 0) + 1);
+    }
+    for (const [id, count] of mapIdCounts.entries()) {
+        if (count > 1) {
+            errors.push(`Duplicate asset ID "${id}" detected on map (count=${count}); must be unique.`);
+        }
+        if (priorDepartedIds.has(id) || currentDepartedIds.has(id)) {
+            errors.push(`Departed asset "${id}" cannot simultaneously remain on the encounter map.`);
         }
     }
-
-    // Enforce single bronze-bell custody across the map AND departed cargo combined.
-    const bellOnMap = (nextDoc.assets || []).filter(a => a.id === 'bronze-bell' || /\bbronze\s+bell\b/i.test(String(a.name || '')));
-    const bellInCargo = departures.flatMap(d => (d.cargo || []).filter(a => a.id === 'bronze-bell' || /\bbronze\s+bell\b/i.test(String(a.name || ''))));
-    if (bellOnMap.length + bellInCargo.length !== 1) {
-        errors.push(`Duplicate or missing bell custody detected (found ${bellOnMap.length} on map + ${bellInCargo.length} in departed cargo; must be exactly 1).`);
-        return { ok: false, errors, document, departures: [] };
-    }
-
-    // Ensure controller assignments remain intact (departed units are conserved in departures, never lost).
     for (const assetId of Object.keys(controllers)) {
-        if (departedIds.has(assetId)) continue;
-        const exists = (nextDoc.assets || []).some(a => a.id === assetId);
-        if (!exists) {
-            errors.push(`Controlled asset "${assetId}" disappeared from map document.`);
+        const onMap = mapIdCounts.has(assetId);
+        const departed = allDepartedIds.has(assetId);
+        if (!onMap && !departed) {
+            errors.push(`Controlled asset "${assetId}" disappeared from map document without a departure record.`);
         }
     }
     if (errors.length) return { ok: false, errors, document, departures: [] };
@@ -570,6 +625,19 @@ export async function executeArenaRound({
             ok: true,
             alreadyCommitted: true,
             match: loadArenaMatch(database, matchId),
+            trace,
+        };
+    }
+
+    // Enforce dormancy & termination guards: never spend inference or mutate state on non-active encounters.
+    if (['dormant', 'resolved', 'horizon'].includes(match.status)) {
+        const skipReason = `match_${match.status}`;
+        trace.telemetry.skips.push(skipReason);
+        return {
+            ok: true,
+            skipped: true,
+            reason: skipReason,
+            match,
             trace,
         };
     }
@@ -994,13 +1062,23 @@ export async function executeArenaRound({
                     throw new Error('Referee did not return valid JSON.');
                 }
 
+                const effectiveTransitContext = transitContext
+                    ? {
+                        ...transitContext,
+                        activeJourneyEntityIds: [
+                            ...(Array.isArray(transitContext.activeJourneyEntityIds) ? transitContext.activeJourneyEntityIds : []),
+                            ...match.departures.flatMap(d => [d.entityId, ...(d.cargo || []).map(c => c?.entity_id)]).filter(Boolean),
+                        ],
+                    }
+                    : null;
                 const validation = validateRefereeOperations({
                     document: pinnedDoc,
                     operations: parsed.operations ?? [],
                     controllers: match.controllers,
                     operationId: `${matchId}:r${round}:a${attempt}`,
                     currentTime: nextClockLabel,
-                    transitContext,
+                    transitContext: effectiveTransitContext,
+                    priorDepartures: match.departures,
                 });
                 if (!validation.ok) {
                     lastRefError = validation.errors.join(' | ');
@@ -1133,6 +1211,10 @@ export async function executeArenaRound({
                 return { ok: false, error: 'LEASE_LOST' };
             }
             const nextRevision = pinnedRevision + 1;
+            const nextDeparturesAll = [
+                ...match.departures,
+                ...finalDepartures.map(d => ({ ...d, round })),
+            ];
             database.prepare(`
                 UPDATE multihog_arena_matches SET
                     revision = ?,
@@ -1145,6 +1227,7 @@ export async function executeArenaRound({
                     reports_json = ?,
                     prior_orders_json = ?,
                     history_json = ?,
+                    departures_json = ?,
                     resolution_reason = ?,
                     updated_at = ?
                 WHERE id = ? AND revision = ? AND lease_token = ?
@@ -1159,6 +1242,7 @@ export async function executeArenaRound({
                 JSON.stringify(nextReports),
                 JSON.stringify(nextPriorOrders),
                 JSON.stringify(nextHistory),
+                JSON.stringify(nextDeparturesAll),
                 resolutionReason,
                 nowMs(),
                 matchId,

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { setConfigFilePath } from '../src/util.js';
 import { createWestGateFixture, createWestGateWithExitsFixture } from '../src/multihog/gm-arena-fixture.js';
-import { createArenaMatch, executeArenaRound } from '../src/multihog/gm-arena-executor.js';
+import { createArenaMatch, executeArenaRound, loadArenaMatch } from '../src/multihog/gm-arena-executor.js';
 
 const { values: args } = parseArgs({
     options: {
@@ -39,6 +39,7 @@ const CASES = [
     'resume_after_commit',
     'live_west_gate',
     'term_exits_suite',
+    'organic_multi_exit',
 ];
 
 if (args.help) {
@@ -579,13 +580,25 @@ async function runCase(name) {
                     id: 'exit_guarded_messenger',
                     useExits: true,
                     setup: (fx) => {
-                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').location = 'north-trail';
-                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 6;
+                        // Preserve EXACT total force equality (18 skeletons + 2 knights):
+                        // redistribute 6 skeletons to north-trail and keep 12 at approach.
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 12;
+                        fx.document.assets.push({
+                            id: 'ossuary-trail-guard',
+                            kind: 'GROUP',
+                            name: 'Ossuary Trail Guard',
+                            count: 6,
+                            location: 'north-trail',
+                            state: 'ACTIVE',
+                            knowledge: 'VISITED',
+                            detail: 'Six skeletons detached from the main force watching the northern forest trail.',
+                        });
+                        fx.controllers['ossuary-trail-guard'] = 'ossuary';
                     },
                     forum: { brackenford: 'Holding the gate.', ossuary: 'Watching the trails.' },
                     orders: {
                         brackenford: 'Hold the west gate barred. Dispatch the brackenford-messenger north along the northern forest trail (north-trail -> route-north-trail -> north-watch) with a warning dispatch.',
-                        ossuary: 'Block the northern forest trail with the six skeletons there and intercept or kill anyone trying to slip past. Knights keep pressure on the west gate.',
+                        ossuary: 'Block the northern forest trail with the six ossuary-trail-guard skeletons and intercept anyone trying to slip past. Knights and remaining twelve skeletons press the west gate.',
                     },
                     expectDeparture: false,
                 },
@@ -679,6 +692,110 @@ async function runCase(name) {
                 model,
                 endpoint: base,
                 outcomes,
+            };
+        }
+
+        if (name === 'organic_multi_exit') {
+            const base = args['base-url'].replace(/\/+$/, '');
+            let model = args.model;
+            if (!model) {
+                const resp = await fetch(`${base}/models`, { signal: AbortSignal.timeout(10000) });
+                assert(resp.ok, `Local model discovery returned HTTP ${resp.status}.`);
+                model = (await resp.json()).data?.[0]?.id;
+            }
+            assert(model, 'No model was returned by the local endpoint.');
+            const totalRounds = args.rounds ? Number(args.rounds) : 5;
+            assert(Number.isSafeInteger(totalRounds) && totalRounds >= 1 && totalRounds <= 12, '--rounds must be 1..12.');
+            setConfigFilePath(path.resolve(import.meta.dirname, '../default/config.yaml'));
+            const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
+            const liveDispatcher = createProviderDispatcher({ readSecret: () => '', logProviderTraffic: false });
+            const profile = {
+                provider: 'custom',
+                config: { model, endpoint: `${base}/chat/completions`, stream: true, temperature: 0.3 },
+                secretRefs: {},
+            };
+
+            const runVariant = async (variantName, redistribute) => {
+                const sub = makeDisposableDb();
+                try {
+                    const fx = createWestGateWithExitsFixture();
+                    fx.maxRounds = totalRounds;
+                    // Neutral, non-prescriptive strategic context — no tactic hints.
+                    fx.sides.brackenford.briefing = 'Keep the bronze bell in the chapel and protect the villagers. North Watch sits beyond the northern forest trail and River Crossing lies south beyond the river ford; external aid or shelter exists if needed.';
+                    fx.sides.ossuary.briefing = 'Recover the bronze bell from Brackenford and bring it back to the western approach. You decide what losses are acceptable.';
+                    if (redistribute) {
+                        // Equal total forces (18 skeletons + 2 knights): 12 at approach, 6 detached watching north-trail.
+                        fx.document.assets.find(a => a.id === 'ossuary-skeletons').count = 12;
+                        fx.document.assets.push({
+                            id: 'ossuary-trail-guard',
+                            kind: 'GROUP',
+                            name: 'Ossuary Trail Guard',
+                            count: 6,
+                            location: 'north-trail',
+                            state: 'ACTIVE',
+                            knowledge: 'VISITED',
+                            detail: 'Six skeletons detached from the main force watching the northern forest trail.',
+                        });
+                        fx.controllers['ossuary-trail-guard'] = 'ossuary';
+                    }
+                    const m = createArenaMatch(sub.db, fx);
+                    const roundResults = [];
+                    for (let r = 1; r <= totalRounds; r++) {
+                        const res = await executeArenaRound({
+                            database: sub.db,
+                            matchId: m.id,
+                            round: r,
+                            provider: { async *dispatch(req) { yield* liveDispatcher.dispatch({ ...req, profile }); } },
+                            profile,
+                            transitContext: fx.transitContext,
+                            maxRetries: 2,
+                        });
+                        roundResults.push({
+                            round: r,
+                            ok: res.ok,
+                            skipped: Boolean(res.skipped),
+                            status: res.match?.status,
+                            clockLabel: res.match?.clockLabel,
+                            resolutionReason: res.match?.resolutionReason || null,
+                            departures: res.trace.rulings?.departures || [],
+                            clashes: res.trace.rulings?.clashReceipts?.length || 0,
+                            corrections: res.trace.telemetry.corrections.length,
+                            truncations: (res.trace.telemetry.truncations || []).length,
+                            inputChars: res.trace.telemetry.inputChars,
+                            orderWords: res.trace.sealedOrders ? {
+                                brackenford: res.trace.sealedOrders.brackenford.trim().split(/\s+/).length,
+                                ossuary: res.trace.sealedOrders.ossuary.trim().split(/\s+/).length,
+                            } : null,
+                            sealedOrders: res.trace.sealedOrders,
+                            publicThreadCount: res.trace.publicThread.length,
+                            elapsedMs: res.trace.telemetry.phaseMs.total || 0,
+                            error: res.error || null,
+                        });
+                        if (!res.ok || res.skipped || ['dormant', 'resolved', 'horizon', 'paused'].includes(res.match?.status)) break;
+                    }
+                    const finalMatch = loadArenaMatch(sub.db, m.id);
+                    return {
+                        variant: variantName,
+                        ok: roundResults.every(r => r.ok),
+                        finalStatus: finalMatch.status,
+                        finalClock: finalMatch.clockLabel,
+                        totalDepartures: finalMatch.departures.length,
+                        departures: finalMatch.departures,
+                        rounds: roundResults,
+                    };
+                } finally {
+                    sub.cleanup();
+                }
+            };
+
+            const concentrated = await runVariant('concentrated_west_gate', false);
+            const coveredTrail = await runVariant('covering_north_trail', true);
+            return {
+                case: name,
+                ok: concentrated.ok && coveredTrail.ok,
+                model,
+                endpoint: base,
+                variants: [concentrated, coveredTrail],
             };
         }
 
