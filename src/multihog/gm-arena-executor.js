@@ -160,11 +160,6 @@ function isTruncatedFinish(finishReason) {
     return TRUNCATED_FINISH_REASONS.has(String(finishReason || '').trim().toLowerCase());
 }
 
-/** True when a commander explicitly continues/maintains standing orders from the prior round. */
-export function referencesStandingOrders(text) {
-    return /\b(standing\s+orders?|continue\s+previous|maintain\s+(previous|current|standing)|as\s+before|no\s+change)\b/i.test(String(text || ''));
-}
-
 function appendToolExchange(messages, assistantText, toolCalls, toolResults) {
     return [
         ...messages,
@@ -834,20 +829,11 @@ export async function executeArenaRound({
 
         // --- Phase 4: Blind referee adjudication with ResolveClash tool ---
         const refStart = nowMs();
-        // Pass the single most recent prior order for a side only when its current order references standing orders.
-        const previousOrdersBySide = {};
-        for (const sid of sideIdsBase) {
-            const historyForSide = match.priorOrders[sid] || [];
-            if (historyForSide.length && referencesStandingOrders(ordersBySide[sid])) {
-                previousOrdersBySide[sid] = historyForSide[historyForSide.length - 1].text;
-            }
-        }
         const allowlist = buildNeutralRefereeAllowlist({
             document: pinnedDoc,
             controllers: match.controllers,
             sideIds: sideIdsBase,
             ordersBySide,
-            previousOrdersBySide,
             round,
             clockLabel: match.clockLabel,
             nextClockLabel,

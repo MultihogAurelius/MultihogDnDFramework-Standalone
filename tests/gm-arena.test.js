@@ -521,7 +521,7 @@ describe('GM Arena (isolated West Gate slice)', () => {
         expect(res.trace.rulings.observationsBySide.brackenford.ownCommittedForces.some(f => f.id === 'ossuary-skeletons')).toBe(false);
     });
 
-    test('bounds commander priorOrders to most recent round, preserves standing orders for referee, and rejects truncated orders', async () => {
+    test('bounds commander priorOrders to most recent round, keeps referee strictly current-order-only, and rejects truncated orders', async () => {
         const match = createArenaMatch(env.db, createWestGateFixture());
         const orderPrompts = { brackenford: {} };
         const refPrompts = {};
@@ -549,7 +549,7 @@ describe('GM Arena (isolated West Gate slice)', () => {
                         ? `ROUND_1_UNIQUE_${sideId}`
                         : round === 2
                             ? `ROUND_2_UNIQUE_${sideId}`
-                            : 'Continue standing orders.';
+                            : `ROUND_3_SELF_CONTAINED_${sideId}`;
                     yield { type: 'delta', text };
                     yield { type: 'done', finishReason: 'stop' };
                     return;
@@ -589,9 +589,11 @@ describe('GM Arena (isolated West Gate slice)', () => {
         expect(orderPrompts.brackenford[3]).toContain('ROUND_2_UNIQUE_brackenford');
         expect(orderPrompts.brackenford[3]).not.toContain('ROUND_1_UNIQUE_brackenford');
 
-        // Round 3 referee receives Round 2's order for standing-order continuity.
-        expect(refPrompts[3]).toContain('Previous round order');
-        expect(refPrompts[3]).toContain('ROUND_2_UNIQUE_brackenford');
+        // Referee receives ONLY the current sealed orders — never injected previous orders.
+        expect(refPrompts[3]).toContain('ROUND_3_SELF_CONTAINED_brackenford');
+        expect(refPrompts[3]).not.toContain('Previous round order');
+        expect(refPrompts[3]).not.toContain('ROUND_2_UNIQUE_brackenford');
+        expect(refPrompts[3]).not.toContain('ROUND_1_UNIQUE_brackenford');
 
         // Full history stays intact in SQLite.
         const persisted = loadArenaMatch(env.db, match.id);

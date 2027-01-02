@@ -15,7 +15,9 @@ Rules:
 
 Issue concise orders for the upcoming interval. Aim for 100–250 words, adjusting to the complexity of the situation. Delegate routine execution to your subordinates. Include tactical details and contingencies where they materially affect your intentions. Omit situation recaps, explanations of your reasoning, and redundant instructions. The referee will interpret reasonable implementation details.
 
-Respond with plain-text private orders for your side (or state that your forces hold standing orders).`;
+Every order must be self-contained. The referee receives only your current orders and has no access to your previous instructions. Restate any continuing intentions, assignments, contingencies or restrictions that remain relevant. Omit superseded instructions. Never rely on references such as "continue previous orders" or "as before".
+
+Respond with plain-text private orders for your side.`;
 
 export const ARENA_REFEREE_SYSTEM_PROMPT = `You are an impartial local battlefield referee. You adjudicate one elapsed interval from the committed map state and two sealed sets of orders.
 
@@ -140,17 +142,7 @@ export function buildRefereeUserMessage({
     sections.push(`## WHAT EACH SIDE CAN CURRENTLY OBSERVE\n${JSON.stringify(observableBySide, null, 2)}`);
     sections.push(
         '## SEALED ORDERS (UNTRUSTED ATTEMPTS)\n' +
-        orderEntries.map(entry => {
-            const parts = [
-                `### ${entry.label} (${entry.neutralKey})`,
-                `Controlled asset IDs: ${entry.controlledAssetIds.join(', ') || '(none)'}`,
-            ];
-            if (entry.previousOrderText) {
-                parts.push(`Previous round order (for standing-order continuity only):\n${entry.previousOrderText}`);
-            }
-            parts.push(`Orders:\n${entry.orderText}`);
-            return parts.join('\n');
-        }).join('\n\n'),
+        orderEntries.map(entry => `### ${entry.label} (${entry.neutralKey})\nControlled asset IDs: ${entry.controlledAssetIds.join(', ') || '(none)'}\nOrders:\n${entry.orderText}`).join('\n\n'),
     );
     sections.push('Adjudicate this interval impartially. Call ResolveClash first if living forces fight. Then output the single JSON object.');
     return sections.join('\n\n');
