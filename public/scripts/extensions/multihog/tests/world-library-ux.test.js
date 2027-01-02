@@ -87,6 +87,14 @@ describe('world library package chart and scenario conversion', () => {
         const outpost = pkg.locations.find(loc => loc.key === 'dropzone-bravo');
         const names = outpost.map.document.assets.map(asset => asset.name);
         expect(names).toEqual(expect.arrayContaining(['Doomguy', 'Duke Nukem', 'JC Denton', 'Max Payne', 'Super Mario', 'Whiterun Guard']));
+        const enemyCounts = pkg.locations
+            .filter(loc => ['crash-ridge', 'relay-tower', 'hive-crater'].includes(loc.key))
+            .flatMap(loc => loc.map.document.assets)
+            .filter(asset => asset.kind === 'CREATURE')
+            .map(asset => ({ id: asset.id, count: asset.count ?? 1 }));
+        for (const enemy of enemyCounts) {
+            expect(enemy.count).toBeLessThanOrEqual(6);
+        }
         const chart = worldLibraryChart(pkg);
         expect(chart.sites).toHaveLength(4);
         expect(chart.routes).toHaveLength(4);

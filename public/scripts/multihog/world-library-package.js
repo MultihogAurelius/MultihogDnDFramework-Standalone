@@ -1242,7 +1242,7 @@ export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLE
             label: 'Crash Ridge',
             parentKey: 'klendathu-rim',
             tier: 'T2',
-            overview: 'A jagged gully littered with wrecked drop-pods and buzzing with huge packs of flimsy Warrior Drones.',
+            overview: 'A jagged gully littered with wrecked drop-pods and buzzing with packs of flimsy Warrior Drones.',
             mapDoc: {
                 version: 3,
                 kind: 'DUNGEON',
@@ -1253,8 +1253,8 @@ export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLE
                     room('canyon-nest', 'Shallow Nest', 'Warm dirt tunnels packed with clicking, brittle drones.', ['pod-field']),
                 ],
                 assets: [
-                    { id: 'ridge-drones', kind: 'CREATURE', name: 'Warrior Drone Swarm', location: 'pod-field', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 18, detail: 'Rabble-tier bugs: abundant, loud, fragile, and die easily to concentrated fire—dangerous only in huge waves.' },
-                    { id: 'ridge-hoppers', kind: 'CREATURE', name: 'Hopper Skirmishers', location: 'canyon-nest', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 8, detail: 'Irregular-tier bugs: winged ambushers that leap over cover but shatter quickly.' },
+                    { id: 'ridge-drones', kind: 'CREATURE', name: 'Warrior Drone Swarm', location: 'pod-field', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 6, detail: 'Rabble-tier bugs: loud, fragile, and die easily to concentrated fire—dangerous only in packs.' },
+                    { id: 'ridge-hoppers', kind: 'CREATURE', name: 'Hopper Skirmishers', location: 'canyon-nest', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 3, detail: 'Irregular-tier bugs: winged ambushers that leap over cover but shatter quickly.' },
                     { id: 'salvage-crate', kind: 'OBJECT', name: 'Drop-Pod Supply Crate', location: 'choke-pass', state: 'INTACT', knowledge: 'UNREVEALED', count: 10, detail: 'Unopened ammo tins and flare packs from the wrecked transport.' },
                 ],
             },
@@ -1275,8 +1275,8 @@ export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLE
                     room('tower-roof', 'Relay Roof', 'Bent dish panels overlook the crater floor.', ['breached-wall']),
                 ],
                 assets: [
-                    { id: 'whiskey-skitterers', kind: 'CREATURE', name: 'Tunnel Skitterers', location: 'breached-wall', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 14, detail: 'Rabble-tier bugs: weak swarming pests rushing through every gap.' },
-                    { id: 'acid-spitters', kind: 'CREATURE', name: 'Acid Spitters', location: 'generator-shed', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Trained-tier bugs: tougher ranged arachnids lobbing corrosive bile.' },
+                    { id: 'whiskey-skitterers', kind: 'CREATURE', name: 'Tunnel Skitterers', location: 'breached-wall', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Rabble-tier bugs: weak swarming pests rushing through every gap.' },
+                    { id: 'acid-spitters', kind: 'CREATURE', name: 'Acid Spitters', location: 'generator-shed', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 2, detail: 'Trained-tier bugs: tougher ranged arachnids lobbing corrosive bile.' },
                     { id: 'plasma-bug', kind: 'CREATURE', name: 'Plasma Bug', location: 'tower-roof', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 1, detail: 'Veteran-tier heavy bug: bloated armored artillery beetle glowing with superheated plasma.' },
                 ],
             },
@@ -1286,7 +1286,7 @@ export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLE
             label: 'The Hive Crater',
             parentKey: 'klendathu-rim',
             tier: 'T2',
-            overview: 'The colossal brood-pit at the edge of Klendathu Rim, choked with endless swarmlings, armored royal beetles, a Tanker Bug, and the Brain Bug deep below.',
+            overview: 'The colossal brood-pit at the edge of Klendathu Rim, choked with skittering swarmlings, armored royal beetles, a Tanker Bug, and the Brain Bug deep below.',
             mapDoc: {
                 version: 3,
                 kind: 'DUNGEON',
@@ -1297,8 +1297,8 @@ export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLE
                     room('brain-chamber', 'Deep Brain Chamber', 'A glistening cavern pulsing with pheromone lamps and royal guards.', ['brood-tunnel']),
                 ],
                 assets: [
-                    { id: 'hive-swarmlings', kind: 'CREATURE', name: 'Brood Swarmlings', location: 'crater-rim', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 24, detail: 'Rabble-tier bugs: enormous waves of weak, squishy hatchlings.' },
-                    { id: 'royal-beetles', kind: 'CREATURE', name: 'Royal Guard Beetles', location: 'brood-tunnel', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 4, detail: 'Veteran-tier tough bugs: thick chitin plates that shrug off glancing shots.' },
+                    { id: 'hive-swarmlings', kind: 'CREATURE', name: 'Brood Swarmlings', location: 'crater-rim', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 6, detail: 'Rabble-tier bugs: tight waves of weak, squishy hatchlings.' },
+                    { id: 'royal-beetles', kind: 'CREATURE', name: 'Royal Guard Beetles', location: 'brood-tunnel', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 2, detail: 'Veteran-tier tough bugs: thick chitin plates that shrug off glancing shots.' },
                     { id: 'tanker-bug', kind: 'CREATURE', name: 'Tanker Bug', location: 'brood-tunnel', state: 'ACTIVE', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion (elite): colossal armored beetle belching fiery corrosive spray.' },
                     { id: 'brain-bug', kind: 'CREATURE', name: 'The Brain Bug', location: 'brain-chamber', state: 'DORMANT', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion (elite): bloated, telepathic hive commander coordinating the entire swarm. Physically soft if cornered.' },
                 ],
@@ -1352,10 +1352,10 @@ export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLE
             },
             campaignConfig: {
                 worldInstructions: {
-                    campaign: 'Starship Troopers tone with classic/meme video game heroes: punchy action, cheesy one-liners, and deadpan contrasts. Most bugs are abundant, fragile rabble swarms; only Acid Spitters, Plasma Bugs, Royal Guard Beetles, the Tanker Bug, and the Brain Bug are genuinely tough. Track ammo, stims, and casualties honestly. If the Brain Bug falls, bug coordination breaks down.',
+                    campaign: 'Starship Troopers tone with classic/meme video game heroes: punchy action, cheesy one-liners, and deadpan contrasts. Most bugs are fragile rabble packs; only Acid Spitters, Plasma Bugs, Royal Guard Beetles, the Tanker Bug, and the Brain Bug are genuinely tough. Track ammo, stims, and casualties honestly. If the Brain Bug falls, bug coordination breaks down.',
                     sites: {
-                        'dropzone-bravo': { premise: 'Fortified outpost staffed by an absurd squad of video game icons.', evolution: 'Keep the squad in character. Bugs probe the gate in weak waves unless driven back or reinforced from the Crater.' },
-                        'crash-ridge': { premise: 'Wrecked drop-pod gully swarming with weak Warrior Drones.', evolution: 'Drones reproduce rapidly only if left uncontested; clear nests hold until reinforced from the Crater.' },
+                        'dropzone-bravo': { premise: 'Fortified outpost staffed by an absurd squad of video game icons.', evolution: 'Keep the squad in character. Bugs probe the gate in small, weak packs unless driven back or reinforced from the Crater.' },
+                        'crash-ridge': { premise: 'Wrecked drop-pod gully prowled by packs of weak Warrior Drones.', evolution: 'Drones slowly replenish only if left uncontested; cleared nests hold until reinforced from the Crater.' },
                         'relay-tower': { premise: 'Breached radar outpost held by skitterers, spitters, and a Plasma Bug.', evolution: 'Restoring the relay improves intel on Hive Crater movements.' },
                         'hive-crater': { premise: 'Deep brood-pit housing the Tanker Bug and Brain Bug.', evolution: 'The Brain Bug directs surviving bug groups across the basin. If killed or captured, swarms turn disorganized.' },
                     },
